@@ -1,0 +1,41 @@
+# ASP.NET Core
+bin/
+obj/
+*.user
+*.userosscache
+*.suo
+*.xproj*
+
+# Visual Studio / Rider cache and temp files
+[Rr]elease*/
+[Dd]ebug*/
+[Dd]ebug[^/]*/
+appsettings.Development.json
+appsettings.*.json
+!appsettings.json
+
+# Rider-specific
+.idea/
+.vs/
+*.sln.iml
+*.sln.encoding
+*.[Dd]ll
+packages/
+*.log
+nuget.config
+NuGet.Config
+
+# Build results
+[Dd]ist/
+build/
+artifacts/
+
+# Test results
+TestResults/
+[Oo]utput/
+[Ll]ogs/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
