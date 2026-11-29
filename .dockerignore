@@ -1,0 +1,17 @@
+**/.git
+**/.gitignore
+**/bin/
+**/obj/
+**/*.user
+**/*.userosscache
+**/*.suo
+**/[Rr]elease*/
+**/[Dd]ebug*/
+**/appsettings.Development.json
+**/.idea/
+**/.vs/
+**/*.sln.iml
+node_modules/
+Dockerfile
+docker-compose.yml
+.dockerignore
