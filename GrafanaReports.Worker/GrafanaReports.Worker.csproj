@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-GrafanaReports.Worker-c3cd2fa7-9ddb-4253-aecd-e2f067e99c6c</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GrafanaReports.Domain\GrafanaReports.Domain.csproj" />
+    <ProjectReference Include="..\GrafanaReports.Application\GrafanaReports.Application.csproj" />
+    <ProjectReference Include="..\GrafanaReports.Infrastructure\GrafanaReports.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
