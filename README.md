@@ -45,3 +45,31 @@
 - [Контракт Tool](docs/tool-contract.md)
 - [ADR](docs/adr/)
 - [Проверка контракта колодой](docs/contract-check.md)
+
+## Тесты
+
+Нужен .NET SDK 8. Docker и PostgreSQL для тестов не нужны: интеграционные тесты поднимают API в памяти (`WebApplicationFactory`) и накатывают настоящие миграции на SQLite в памяти, отдельную для каждого теста.
+
+Все тесты:
+
+```bash
+dotnet test GrafanaReports.sln
+```
+
+Тесты с покрытием (так же запускает CI). Порядок важен: интеграционные тесты сливают своё покрытие с результатом unit-тестов и проверяют общий порог — **не ниже 80% строк**, иначе команда завершается ошибкой:
+
+```bash
+dotnet test GrafanaReports.UnitTests -p:CollectCoverage=true
+dotnet test GrafanaReports.IntegrationTests -p:CollectCoverage=true
+```
+
+Отчёт пишется в `coverage/` (`coverage.json` и `coverage.cobertura.xml`), сводная таблица по модулям печатается в консоль. Сгенерированный код миграций в покрытие не входит.
+
+| Проект | Что проверяет |
+|---|---|
+| `GrafanaReports.UnitTests` | ядро: Job и переходы, Registry, Dispatcher, Tool — без БД и HTTP |
+| `GrafanaReports.IntegrationTests` | API + БД: миграции на пустой базе, вход, жизненный цикл Job, идемпотентность, формат ошибок |
+
+CI (`.github/workflows/ci.yml`) запускается на каждый pull request и пуш в `main`: сборка, unit-тесты, интеграционные тесты и проверка порога покрытия. Отчёт о покрытии прикладывается к запуску как артефакт `coverage`.
+
+Стратегия тестирования (уровни, изоляция, критичные сценарии) — в [docs/testing.md](docs/testing.md).

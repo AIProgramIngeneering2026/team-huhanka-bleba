@@ -35,8 +35,7 @@ public class JobRepository : IJobRepository
 
     public async Task UpdateAsync(Job job, CancellationToken cancellationToken = default)
     {
-        var entity = JobEntity.FromDomain(job);
-        _context.Entry(entity).State = EntityState.Modified;
+        AttachModified(job);
         await _context.SaveChangesAsync(cancellationToken);
     }
 
@@ -53,8 +52,7 @@ public class JobRepository : IJobRepository
         try
         {
             // Обновляем Job
-            var entity = JobEntity.FromDomain(job);
-            _context.Entry(entity).State = EntityState.Modified;
+            AttachModified(job);
             await _context.SaveChangesAsync(cancellationToken);
 
             // Записываем историю выполнения
@@ -99,5 +97,20 @@ public class JobRepository : IJobRepository
     {
         var entities = await _context.Jobs.ToListAsync(cancellationToken);
         return entities.Select(e => e.ToDomain());
+    }
+
+    /// <summary>
+    /// Помечает Job изменённым. Если сущность с тем же Id уже отслеживается контекстом
+    /// (например, Job уже сохраняли в этом scope), обновляет её значения, а не прикрепляет второй экземпляр:
+    /// иначе EF Core бросает InvalidOperationException о двух сущностях с одним ключом.
+    /// </summary>
+    private void AttachModified(Job job)
+    {
+        var entity = JobEntity.FromDomain(job);
+        var tracked = _context.Jobs.Local.FirstOrDefault(e => e.Id == job.Id);
+        if (tracked is null)
+            _context.Entry(entity).State = EntityState.Modified;
+        else
+            _context.Entry(tracked).CurrentValues.SetValues(entity);
     }
 }

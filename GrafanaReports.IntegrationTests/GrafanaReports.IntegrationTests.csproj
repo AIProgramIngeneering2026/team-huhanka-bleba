@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <!-- Покрытие (coverlet.msbuild) включается флагом -p:CollectCoverage=true.
+       Сливается с результатом unit-тестов из coverage/coverage.json, поэтому unit-тесты запускаются первыми.
+       Порог проверяется по общему итогу: меньше 80% строк — тесты завершаются ошибкой. -->
+  <PropertyGroup>
+    <CoverletOutput>$(MSBuildThisFileDirectory)../coverage/</CoverletOutput>
+    <MergeWith>$(MSBuildThisFileDirectory)../coverage/coverage.json</MergeWith>
+    <CoverletOutputFormat>json,cobertura</CoverletOutputFormat>
+    <ExcludeByFile>**/Migrations/*.cs</ExcludeByFile>
+    <Threshold>80</Threshold>
+    <ThresholdType>line</ThresholdType>
+    <ThresholdStat>total</ThresholdStat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.msbuild" Version="6.0.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.8" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.8" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="xunit" Version="2.5.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GrafanaReports.API\GrafanaReports.API.csproj" />
+    <ProjectReference Include="..\GrafanaReports.Infrastructure\GrafanaReports.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
