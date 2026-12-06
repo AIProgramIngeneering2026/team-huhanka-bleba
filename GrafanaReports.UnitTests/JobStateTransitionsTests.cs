@@ -214,46 +214,6 @@ public class JobStateTransitionsTests
 
     #endregion
 
-    #region Успех без работы: Job стал done, не побывав в рабочем состоянии
-
-    [Fact]
-    public void SuccessWithoutWork_ScheduledToDeliveredDirectlyThrows()
-    {
-        // Arrange
-        var job = new Job();
-        Assert.Equal(State.Scheduled, job.State);
-
-        // Act & Assert
-        var ex = Assert.Throws<StateTransitionException>(() => job.Transition(State.Delivered));
-        Assert.Equal("invalid_transition", ex.ErrorCode);
-    }
-
-    [Fact]
-    public void SuccessWithoutWork_ScheduledToPartiallyDeliveredThrows()
-    {
-        // Arrange
-        var job = new Job();
-        Assert.Equal(State.Scheduled, job.State);
-
-        // Act & Assert
-        var ex = Assert.Throws<StateTransitionException>(() => job.Transition(State.PartiallyDelivered));
-        Assert.Equal("invalid_transition", ex.ErrorCode);
-    }
-
-    [Fact]
-    public void SuccessWithoutWork_ScheduledToFailedThrows()
-    {
-        // Arrange
-        var job = new Job();
-        Assert.Equal(State.Scheduled, job.State);
-
-        // Act & Assert
-        var ex = Assert.Throws<StateTransitionException>(() => job.Transition(State.Failed));
-        Assert.Equal("invalid_transition", ex.ErrorCode);
-    }
-
-    #endregion
-
     #region Повтор успешного: готовый Job снова пошел в работу
 
     [Fact]
@@ -299,117 +259,35 @@ public class JobStateTransitionsTests
 
     #endregion
 
-    #region Неизвестная операция и неверные параметры
+    #region Разрешённые следующие состояния
+    // Отдельные недопустимые переходы (Scheduled → Rendering и т. п.) проверяет полная таблица в JobTransitionTableTests.
 
     [Fact]
-    public void UnknownOperation_TransitionWithUnknownStateThrows()
-    {
-        // Arrange
-        var job = new Job();
-        Assert.Equal(State.Scheduled, job.State);
-
-        // Act & Assert
-        var ex = Assert.Throws<StateTransitionException>(() => job.Transition(State.Failed));
-        Assert.Equal("invalid_transition", ex.ErrorCode);
-    }
-
-    [Fact]
-    public void UnknownOperation_ScheduledCannotGoDirectlyToRendering()
+    public void GetAllowedNextStates_NewJob_ReturnsCollectingAndCancelled()
     {
         // Arrange
         var job = new Job();
 
-        // Act & Assert
-        var ex = Assert.Throws<StateTransitionException>(() => job.Transition(State.Rendering));
-        Assert.Equal("invalid_transition", ex.ErrorCode);
-    }
-
-    [Fact]
-    public void UnknownOperation_CollectingCannotGoDirectlyToNarrating()
-    {
-        // Arrange
-        var job = new Job();
-        TransitionAndAssert(job, State.Collecting);
-
-        // Act & Assert
-        var ex = Assert.Throws<StateTransitionException>(() => job.Transition(State.Narrating));
-        Assert.Equal("invalid_transition", ex.ErrorCode);
-    }
-
-    [Fact]
-    public void UnknownOperation_NarratingCannotGoDirectlyToDelivering()
-    {
-        // Arrange
-        var job = new Job();
-        TransitionAndAssert(job, State.Collecting);
-        TransitionAndAssert(job, State.Aggregating);
-        TransitionAndAssert(job, State.Narrating);
-
-        // Act & Assert
-        var ex = Assert.Throws<StateTransitionException>(() => job.Transition(State.Delivering));
-        Assert.Equal("invalid_transition", ex.ErrorCode);
-    }
-
-    [Fact]
-    public void InvalidParameter_InvalidStateFromDelivering()
-    {
-        // Arrange
-        var job = new Job();
-        TransitionAndAssert(job, State.Collecting);
-        TransitionAndAssert(job, State.Aggregating);
-        TransitionAndAssert(job, State.Narrating);
-        TransitionAndAssert(job, State.Rendering);
-        TransitionAndAssert(job, State.AwaitingApproval);
-
-        // Act & Assert
-        var ex = Assert.Throws<StateTransitionException>(() => job.Transition(State.Failed));
-        Assert.Equal("invalid_transition", ex.ErrorCode);
-    }
-
-    [Fact]
-    public void InvalidParameter_AggregatingCannotGoToDelivered()
-    {
-        // Arrange
-        var job = new Job();
-        TransitionAndAssert(job, State.Collecting);
-        TransitionAndAssert(job, State.Aggregating);
-
-        // Act & Assert
-        var ex = Assert.Throws<StateTransitionException>(() => job.Transition(State.Delivered));
-        Assert.Equal("invalid_transition", ex.ErrorCode);
-    }
-
-    [Fact]
-    public void UnknownOperation_GetAllowedNextStates_ReturnsOnlyValidTransitions()
-    {
-        // Arrange
-        var job = new Job();
-
-        // Act & Assert
+        // Act
         var allowed = job.GetAllowedNextStates();
-        Assert.Contains(State.Collecting, allowed);
-        Assert.Contains(State.Cancelled, allowed);
-        Assert.DoesNotContain(State.Aggregating, allowed);
-        Assert.DoesNotContain(State.Rendering, allowed);
-        Assert.DoesNotContain(State.Delivered, allowed);
+
+        // Assert
+        Assert.Equal([State.Collecting, State.Cancelled], allowed.Order());
     }
 
     [Fact]
-    public void InvalidParameter_RetryingHasMultipleValidTargets()
+    public void GetAllowedNextStates_RetryingAfterCollecting_ReturnsTargetsOfCollecting()
     {
         // Arrange
         var job = new Job();
         TransitionAndAssert(job, State.Collecting);
         TransitionAndAssert(job, State.Retrying);
 
-        // Act & Assert
+        // Act
         var allowed = job.GetAllowedNextStates();
-        Assert.DoesNotContain(State.Collecting, allowed);
-        Assert.Contains(State.Aggregating, allowed);
-        Assert.DoesNotContain(State.Rendering, allowed);
-        Assert.DoesNotContain(State.Narrating, allowed);
-        Assert.Contains(State.Failed, allowed);
-        Assert.Contains(State.Cancelled, allowed);
+
+        // Assert
+        Assert.Equal([State.Aggregating, State.Retrying, State.Failed, State.Cancelled], allowed.Order());
     }
 
     #endregion
