@@ -36,7 +36,7 @@ public sealed class JobLifecycleTests : IDisposable
         Assert.NotNull(response.Headers.Location);
         var job = await response.Content.ReadFromJsonAsync<JobResponse>();
         Assert.NotEqual(Guid.Empty, job!.Id);
-        Assert.Equal(State.Scheduled, job.State);
+        Assert.Equal(State.Collecting, job.State); // ВРЕМЕННО: проверка, что красный CI блокирует merge
     }
 
     [Fact]
