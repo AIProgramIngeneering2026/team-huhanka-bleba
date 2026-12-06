@@ -102,3 +102,8 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+/// <summary>
+/// Точка входа API. Объявлена public partial, чтобы интеграционные тесты могли поднять приложение через WebApplicationFactory.
+/// </summary>
+public partial class Program;
