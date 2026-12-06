@@ -10,15 +10,20 @@ namespace GrafanaReports.Domain.Entities;
 /// </summary>
 public class Job
 {
-    public Guid Id { get; }
+    public Guid Id { get; internal set; }
 
-    public State State { get; private set; }
+    /// <summary>
+    /// Идентификатор пользователя-владельца задания.
+    /// </summary>
+    public Guid OwnerId { get; set; }
+
+    public State State { get; internal set; }
 
     public string? LastExecutedOperationName { get; set; }
 
-    private State? _lastStateBeforeRetry { get; set; }
+    public State? LastStateBeforeRetry { get; set; }
 
-    public JobStrategy Strategy { get; private set; }
+    public JobStrategy Strategy { get; internal set; }
 
     // Допустимые переходы: из какого состояния в какое
     private static readonly HashSet<(State From, State To)> Transitions =
@@ -96,7 +101,17 @@ public class Job
     public Job()
     {
         Id = Guid.NewGuid();
+        OwnerId = Guid.Empty; // Will be set by controller
         State = State.Scheduled;
+    }
+
+    /// <summary>
+    /// Проверяет, имеет ли пользователь доступ к этому заданию.
+    /// Доступ имеют: владелец задания и администраторы.
+    /// </summary>
+    public bool HasAccess(Guid userId, Role userRole)
+    {
+        return OwnerId == userId || userRole == Role.Administrator;
     }
 
     /// <summary>
@@ -120,15 +135,15 @@ public class Job
                 $"Недопустимый переход: из '{State}' в '{state}'. Разрешенные состояния: [{string.Join(", ", GetAllowedNextStates())}]");
         }
 
-        if (_lastStateBeforeRetry != null && !Transitions.Contains((_lastStateBeforeRetry.Value, state)))
+        if (LastStateBeforeRetry != null && !Transitions.Contains((LastStateBeforeRetry.Value, state)))
         {
             throw new StateTransitionException(
                 "invalid_transition",
-                $"Недопустимый переход: из повторного '{_lastStateBeforeRetry}' в '{state}'. Разрешенные состояния: [{string.Join(", ", GetAllowedNextStates())}]");
+                $"Недопустимый переход: из повторного '{LastStateBeforeRetry}' в '{state}'. Разрешенные состояния: [{string.Join(", ", GetAllowedNextStates())}]");
         }
 
-        if (state == State.Retrying && State != State.Retrying) _lastStateBeforeRetry = State;
-        if (State == State.Retrying && state != State.Retrying) _lastStateBeforeRetry = null;
+        if (state == State.Retrying && State != State.Retrying) LastStateBeforeRetry = State;
+        if (State == State.Retrying && state != State.Retrying) LastStateBeforeRetry = null;
         State = state;
     }
 
@@ -136,7 +151,7 @@ public class Job
     /// Возвращает список разрешенных событий для текущего состояния.
     /// </summary>
     public List<State> GetAllowedNextStates() => Transitions
-        .Where(k => k.From == (_lastStateBeforeRetry ?? State))
+        .Where(k => k.From == (LastStateBeforeRetry ?? State))
         .Select(k => k.To)
         .ToList();
 

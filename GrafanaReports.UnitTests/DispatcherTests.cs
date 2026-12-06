@@ -4,6 +4,7 @@ using GrafanaReports.Domain.Entities;
 using GrafanaReports.Domain.Enums;
 using GrafanaReports.Domain.Exceptions;
 using GrafanaReports.Domain.Tools;
+using GrafanaReports.Infrastructure.Data.Repository;
 
 namespace GrafanaReports.UnitTests;
 
@@ -13,14 +14,14 @@ namespace GrafanaReports.UnitTests;
 public class DispatcherTests
 {
     private readonly Registry _registry;
-    private readonly InMemoryJobStorage _storage;
+    private readonly InMemoryJobRepository _repository;
     private readonly Dispatcher _dispatcher;
 
     public DispatcherTests()
     {
         _registry = new Registry();
-        _storage = new InMemoryJobStorage();
-        _dispatcher = new Dispatcher(_registry, _storage);
+        _repository = new InMemoryJobRepository();
+        _dispatcher = new Dispatcher(_registry, _repository);
     }
 
     #region Успешное выполнение операции
@@ -119,7 +120,7 @@ public class DispatcherTests
             job.Transition(stage.Item1);
         }
 
-        await _storage.CreateAsync(job);
+        await _repository.AddAsync(job);
 
         _registry.Register(new MockTool(nameof(State.Delivering)));
 
@@ -140,7 +141,7 @@ public class DispatcherTests
         var job = new Job();
         job.Transition(State.Collecting);
         SetJobStrategy(job, []);
-        await _storage.CreateAsync(job);
+        await _repository.AddAsync(job);
 
         _registry.Register(new MockTool(nameof(State.Collecting)));
 
@@ -158,7 +159,7 @@ public class DispatcherTests
         var job = new Job();
         job.Transition(State.Collecting);
         SetJobStrategy(job, []);
-        await _storage.CreateAsync(job);
+        await _repository.AddAsync(job);
 
         _registry.Register(new MockTool(nameof(State.Collecting)));
 
@@ -166,7 +167,7 @@ public class DispatcherTests
         await _dispatcher.ExecuteOperationAsync(job);
 
         // Assert — проверим, что хранилище было обновлено
-        var storedJob = await _storage.GetAsync(job.Id);
+        var storedJob = await _repository.GetByIdAsync(job.Id);
         Assert.NotNull(storedJob);
     }
 
@@ -196,7 +197,7 @@ public class DispatcherTests
         await _dispatcher.ExecuteOperationAsync(job);
 
         // Assert
-        var storedJob = await _storage.GetAsync(job.Id);
+        var storedJob = await _repository.GetByIdAsync(job.Id);
         Assert.Equal(State.Aggregating, storedJob!.State);
     }
 
@@ -247,7 +248,7 @@ public class DispatcherTests
         await _dispatcher.ExecuteOperationAsync(job);
 
         // Assert
-        var storedJob = await _storage.GetAsync(job.Id);
+        var storedJob = await _repository.GetByIdAsync(job.Id);
         Assert.Equal(State.Failed, storedJob!.State);
     }
 
@@ -270,7 +271,7 @@ public class DispatcherTests
         await _dispatcher.ExecuteOperationAsync(job);
 
         // Assert
-        var storedJob = await _storage.GetAsync(job.Id);
+        var storedJob = await _repository.GetByIdAsync(job.Id);
         Assert.Equal(State.Failed, storedJob!.State);
     }
 
@@ -293,7 +294,7 @@ public class DispatcherTests
         await _dispatcher.ExecuteOperationAsync(job);
 
         // Assert
-        var storedJob = await _storage.GetAsync(job.Id);
+        var storedJob = await _repository.GetByIdAsync(job.Id);
         Assert.Equal(State.Failed, storedJob!.State);
     }
 
@@ -347,7 +348,7 @@ public class DispatcherTests
         await _dispatcher.ExecuteOperationAsync(job);
 
         // Assert
-        var storedJob = await _storage.GetAsync(job.Id);
+        var storedJob = await _repository.GetByIdAsync(job.Id);
         Assert.Equal(State.Failed, storedJob!.State);
     }
 
@@ -367,7 +368,7 @@ public class DispatcherTests
         await _dispatcher.ExecuteOperationAsync(job);
 
         // Assert
-        var storedJob = await _storage.GetAsync(job.Id);
+        var storedJob = await _repository.GetByIdAsync(job.Id);
         Assert.Equal(State.Aggregating, storedJob!.State);
     }
 
@@ -379,7 +380,7 @@ public class DispatcherTests
     public void Constructor_NullRegistry_ThrowsArgumentNullException()
     {
         // Act & Assert
-        Assert.Throws<ArgumentNullException>(() => new Dispatcher(null!, _storage));
+        Assert.Throws<ArgumentNullException>(() => new Dispatcher(null!, _repository));
     }
 
     [Fact]
@@ -407,7 +408,7 @@ public class DispatcherTests
             (State.Delivered, nameof(State.Delivered))
         ];
         job.UpdateStrategy(new JobStrategy { Stages = stages });
-        _storage.CreateAsync(job).Wait();
+        _repository.AddAsync(job).Wait();
         return job;
     }
 
