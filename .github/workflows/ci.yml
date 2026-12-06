@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    name: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore GrafanaReports.sln
+
+      - name: Build
+        run: dotnet build GrafanaReports.sln --no-restore -c Release
+
+      # Unit-тесты пишут покрытие в coverage/coverage.json, интеграционные дописывают своё
+      # и проверяют общий порог (80% строк, настроен в GrafanaReports.IntegrationTests.csproj).
+      - name: Unit tests
+        run: dotnet test GrafanaReports.UnitTests --no-build -c Release -p:CollectCoverage=true
+
+      - name: Integration tests and coverage threshold
+        run: dotnet test GrafanaReports.IntegrationTests --no-build -c Release -p:CollectCoverage=true
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
