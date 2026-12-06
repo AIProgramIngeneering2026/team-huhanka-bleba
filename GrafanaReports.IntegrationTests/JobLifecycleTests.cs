@@ -16,6 +16,10 @@ namespace GrafanaReports.IntegrationTests;
 /// </summary>
 public sealed class JobLifecycleTests : IDisposable
 {
+    /// <summary>Операции стратегии отчёта по умолчанию в порядке выполнения.</summary>
+    private static readonly string?[] ReportOperationsInOrder =
+        ["grafana_data_collecting", "point_data_aggregating", "pdf_report_rendering", "report_delivering"];
+
     private readonly ApiFactory _factory = new();
 
     public JobLifecycleTests() => _factory.MigrateDatabase();
@@ -50,12 +54,12 @@ public sealed class JobLifecycleTests : IDisposable
         Assert.Equal(State.Scheduled, scheduled!.State);
 
         // Act
-        var steps = await RunWorkerUntilTerminalAsync(created!.Id);
+        var operations = await RunWorkerUntilTerminalAsync(created!.Id);
 
         // Assert
         var finished = await client.GetFromJsonAsync<JobResponse>($"/api/job/{created.Id}");
         Assert.Equal(State.Delivered, finished!.State);
-        Assert.Equal(4, steps);
+        Assert.Equal(ReportOperationsInOrder, operations);
 
         var active = await client.GetFromJsonAsync<List<JobResponse>>("/api/job");
         Assert.DoesNotContain(active!, j => j.Id == created.Id);
@@ -63,10 +67,10 @@ public sealed class JobLifecycleTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var history = await context.JobExecutionHistories.Where(h => h.JobId == created.Id).ToListAsync();
+        // У записей истории нет времени выполнения, поэтому здесь проверяем только состав;
+        // порядок проверен выше — по операциям, выполненным на каждом шаге.
         Assert.All(history, h => Assert.True(h.Success));
-        Assert.Equal(
-            new[] { "grafana_data_collecting", "pdf_report_rendering", "point_data_aggregating", "report_delivering" },
-            history.Select(h => h.OperationName).Order().ToArray());
+        Assert.Equal(ReportOperationsInOrder.Order(), history.Select(h => h.OperationName).Order());
     }
 
     [Fact]
@@ -102,15 +106,31 @@ public sealed class JobLifecycleTests : IDisposable
         return true;
     }
 
-    private async Task<int> RunWorkerUntilTerminalAsync(Guid jobId)
+    /// <summary>
+    /// Гоняет воркер до финального состояния и возвращает операции в порядке выполнения:
+    /// после каждого шага читает из БД, какая операция выполнилась последней.
+    /// </summary>
+    private async Task<List<string?>> RunWorkerUntilTerminalAsync(Guid jobId)
     {
         const int maxSteps = 20;
-        for (var steps = 0; steps < maxSteps; steps++)
+        var operations = new List<string?>();
+        while (operations.Count < maxSteps)
         {
             if (!await RunWorkerStepAsync(jobId))
-                return steps;
+                return operations;
+            operations.Add(await ReadLastExecutedOperationAsync(jobId));
         }
 
         throw new InvalidOperationException($"Job {jobId} не дошёл до финального состояния за {maxSteps} шагов");
+    }
+
+    private async Task<string?> ReadLastExecutedOperationAsync(Guid jobId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.Jobs
+            .Where(j => j.Id == jobId)
+            .Select(j => j.LastExecutedOperationName)
+            .SingleAsync();
     }
 }
