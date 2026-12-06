@@ -12,7 +12,13 @@ using Microsoft.EntityFrameworkCore;
 
 public sealed class AppDbContext : DbContext
 {
-    private static readonly JsonSerializerOptions JsonDefaults = new() { PropertyNameCaseInsensitive = true };
+    // IncludeFields: стадии стратегии — кортежи (State, string), у них поля Item1/Item2, а не свойства.
+    // Без этой опции стратегия сохранялась как [{}, {}, ...] и после чтения из БД все стадии были пустыми.
+    private static readonly JsonSerializerOptions JsonDefaults = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        IncludeFields = true
+    };
 
     public DbSet<JobEntity> Jobs { get; set; } = null!;
     public DbSet<UserEntity> Users { get; set; } = null!;
