@@ -11,6 +11,10 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllers();
+
+// Единый формат ошибок: любой ответ 4xx/5xx без тела (401/403 от авторизации, неизвестный маршрут,
+// необработанное исключение) получает тело ProblemDetails (RFC 7807), как и ошибки из контроллеров.
+builder.Services.AddProblemDetails();
 builder.Services.AddEndpointsApiExplorer();
 
 var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
@@ -95,6 +99,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
 
 app.UseHttpsRedirection();
 app.UseAuthentication();
