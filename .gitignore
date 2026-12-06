@@ -32,6 +32,7 @@ artifacts/
 
 # Test results
 TestResults/
+coverage/
 [Oo]utput/
 [Ll]ogs/
 
