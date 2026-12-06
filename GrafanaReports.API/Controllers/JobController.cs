@@ -101,6 +101,7 @@ public class JobController : ControllerBase
 
         var job = new Job();
         job.OwnerId = GetCurrentUserId();
+        job.UpdateStrategy(JobStrategy.CreateReportDefault());
         await _jobRepository.AddAsync(job);
 
         // Сохраняем запись для последующей идемпотентности
