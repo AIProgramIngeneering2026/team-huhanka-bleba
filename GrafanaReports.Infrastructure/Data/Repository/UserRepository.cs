@@ -24,10 +24,12 @@ public class UserRepository : IUserRepository
 
     public async Task<bool> ValidatePasswordAsync(User user, string password, CancellationToken cancellationToken = default)
     {
+        // Формат хранения: соль (ключ HMAC, по умолчанию 128 байт) + хеш HMACSHA512 (64 байта).
+        const int hashLength = HMACSHA512.HashSizeInBytes;
         var hashedBytes = Convert.FromBase64String(user.PasswordHash);
-        using var hmac = new HMACSHA512(hashedBytes[..32]);
+        using var hmac = new HMACSHA512(hashedBytes[..^hashLength]);
         var computedHash = hmac.ComputeHash(Encoding.UTF8.GetBytes(password));
-        return computedHash.SequenceEqual(hashedBytes[32..]);
+        return CryptographicOperations.FixedTimeEquals(computedHash, hashedBytes[^hashLength..]);
     }
 
     public async Task CreateUserAsync(User user, string password, CancellationToken cancellationToken = default)
