@@ -407,6 +407,33 @@ public class DispatcherTests
         Assert.Equal(State.Collecting, storedJob!.State);
     }
 
+    /// <summary>
+    /// Таймаут внутри Tool (например, HttpClient бросает TaskCanceledException), когда воркер никто не
+    /// останавливал, — это обычный сбой внешней системы: шаг повторяется, после 3 попыток Job уходит в Failed.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteOperationAsync_ToolTimesOutWithoutCancellation_RetriesAndFails()
+    {
+        // Arrange
+        var job = CreateAndSetupJobWithStrategy();
+        var attempts = 0;
+        _registry.Register(new MockRetryableTool(nameof(State.Collecting))
+        {
+            ExecuteFunc = (_, _) =>
+            {
+                attempts++;
+                throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout");
+            }
+        });
+
+        // Act
+        await _dispatcher.ExecuteOperationAsync(job, cancellationToken: CancellationToken.None);
+        // Assert
+        Assert.Equal(3, attempts);
+        var storedJob = await _repository.GetByIdAsync(job.Id);
+        Assert.Equal(State.Failed, storedJob!.State);
+    }
+
     private static void MoveToTerminal(Job job, State terminalState)
     {
         if (terminalState != State.Cancelled)
