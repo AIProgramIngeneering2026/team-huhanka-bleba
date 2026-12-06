@@ -81,7 +81,9 @@ public class Dispatcher
             {
                 break;
             }
-            catch (Exception ex) when (ex is not StateTransitionException)
+            // Отмена — это остановка воркера, а не сбой Tool: не повторяем и не переводим Job в Failed,
+            // исключение уходит наверх, Job остаётся в рабочем состоянии и продолжится после перезапуска.
+            catch (Exception ex) when (ex is not StateTransitionException and not OperationCanceledException)
             {
                 executionHistories.Add(new JobExecutionHistory(
                     job.Id,

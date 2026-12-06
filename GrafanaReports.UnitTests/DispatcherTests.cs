@@ -336,7 +336,7 @@ public class DispatcherTests
 
     #endregion
 
-    #region Неизвестная операция и терминальный Job
+    #region Неизвестная операция, терминальный Job и отмена
 
     [Fact]
     public async Task ExecuteOperationAsync_StageOperationNotRegistered_ThrowsUnknownOperation()
@@ -374,6 +374,37 @@ public class DispatcherTests
         // Assert
         Assert.Equal("terminal_state", ex.ErrorCode);
         Assert.Equal(0, calls);
+    }
+
+    /// <summary>
+    /// Отмена (остановка воркера) — не сбой Tool: шаг не повторяется и Job не уходит в Failed,
+    /// чтобы после перезапуска его можно было продолжить с того же шага.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteOperationAsync_CancelledWhileToolRuns_ThrowsWithoutRetryAndKeepsWorkingState()
+    {
+        // Arrange
+        var job = CreateAndSetupJobWithStrategy();
+        using var cts = new CancellationTokenSource();
+        var attempts = 0;
+        _registry.Register(new MockRetryableTool(nameof(State.Collecting))
+        {
+            ExecuteFunc = (_, token) =>
+            {
+                attempts++;
+                cts.Cancel();
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult(ToolResult.Ok());
+            }
+        });
+
+        // Act
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _dispatcher.ExecuteOperationAsync(job, cancellationToken: cts.Token));
+
+        // Assert
+        Assert.Equal(1, attempts);
+        var storedJob = await _repository.GetByIdAsync(job.Id);
+        Assert.Equal(State.Collecting, storedJob!.State);
     }
 
     private static void MoveToTerminal(Job job, State terminalState)
