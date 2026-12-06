@@ -81,7 +81,12 @@ public class Dispatcher
             {
                 break;
             }
-            catch (Exception ex) when (ex is not StateTransitionException)
+            // Отмена нашим токеном — это остановка воркера, а не сбой Tool: не повторяем и не переводим Job в Failed,
+            // исключение уходит наверх, Job остаётся в рабочем состоянии и продолжится после перезапуска.
+            // OperationCanceledException без отмены токена (таймаут HttpClient) — обычный сбой Tool, его повторяем.
+            catch (Exception ex) when (ex is not StateTransitionException
+                                       && !(ex is OperationCanceledException
+                                            && cancellationToken.IsCancellationRequested))
             {
                 executionHistories.Add(new JobExecutionHistory(
                     job.Id,

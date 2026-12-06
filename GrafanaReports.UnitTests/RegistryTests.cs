@@ -37,7 +37,7 @@ public class RegistryTests
     }
 
     [Fact]
-    public void Register_DuplicateTool_OVERRIDESPrevious()
+    public void Register_DuplicateOperationName_ReplacesPreviousTool()
     {
         // Arrange
         var registry = new Registry();
@@ -100,6 +100,32 @@ public class RegistryTests
         // Act & Assert
         var ex = Assert.Throws<StateTransitionException>(() => registry.GetTool("unknown_op"));
         Assert.Equal("unknown_operation", ex.ErrorCode);
+    }
+
+    /// <summary>
+    /// Имя операции сравнивается точно: регистр, пробелы и похожие имена — это другая операция.
+    /// Так опечатка в стратегии превращается в понятную ошибку unknown_operation, а не в чужой Tool.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("Grafana_Data_Collecting")]
+    [InlineData("grafana_data_collecting ")]
+    [InlineData(" grafana_data_collecting")]
+    [InlineData("grafana-data-collecting")]
+    [InlineData("grafana_data")]
+    public void GetTool_NameDiffersFromRegistered_ThrowsUnknownOperation(string operationName)
+    {
+        // Arrange
+        var registry = new Registry();
+        registry.Register(new MockTool("grafana_data_collecting"));
+
+        // Act
+        var ex = Assert.Throws<StateTransitionException>(() => registry.GetTool(operationName));
+
+        // Assert
+        Assert.Equal("unknown_operation", ex.ErrorCode);
+        Assert.False(registry.HasTool(operationName));
     }
 
     [Fact]
