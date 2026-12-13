@@ -11,8 +11,9 @@ namespace GrafanaReports.UnitTests;
 /// HTTP API через адрес из конфигурации, поэтому здесь адрес подменяется на fake-сервис
 /// (GrafanaReports.FakeGrafana) — тесты доступны из чистого клона без учётных данных поставщика.
 ///
-/// Этот коммит — пункт 6.1: успешный вызов через адаптер подтверждает результат операции.
-/// Контракт ответа, содержимое, таймауты и повторы добавляются следующими шагами.
+/// Пункт 6.1: успешный вызов через адаптер подтверждает результат операции.
+/// Пункт 6.2: HTTP-статус и обязательные заголовки по контракту; при нарушении
+/// адаптер возвращает предусмотренную ошибку.
 /// </summary>
 public class GrafanaClientTests : IAsyncLifetime
 {
@@ -84,6 +85,50 @@ public class GrafanaClientTests : IAsyncLifetime
         var data = Assert.IsType<GrafanaQueryResult>(result.Data);
         Assert.Equal(2, data.Panels.Count);
         Assert.Equal(10, data.TotalPoints);
+        Assert.Single(_grafana.Requests);
+    }
+
+    #endregion
+
+    #region 6.2 Контракт ответа: статус и заголовки
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "upstream_rejected")]   // 401 — сервисный аккаунт потерял доступ
+    [InlineData(HttpStatusCode.Forbidden, "upstream_rejected")]      // 403
+    [InlineData(HttpStatusCode.NotFound, "dashboard_not_found")]     // 404 — дашборда нет
+    [InlineData(HttpStatusCode.BadGateway, "upstream_unavailable")]  // 5xx — временный сбой
+    public async Task UnexpectedStatus_ThrowsContractError(HttpStatusCode status, string expectedCode)
+    {
+        // Arrange: статус вне контракта успеха.
+        _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.StatusResponse(status)));
+        var client = CreateClient();
+
+        // Act
+        var ex = await Assert.ThrowsAsync<GrafanaApiException>(() => client.QueryPanelDataAsync(Query));
+
+        // Assert: предусмотренная ошибка с кодом по контракту; повтор при Permanent не делается.
+        Assert.Equal(expectedCode, ex.Code);
+        Assert.Equal((int)status, ex.StatusCode);
+        Assert.Equal(status == HttpStatusCode.BadGateway
+            ? GrafanaApiErrorKind.Transient : GrafanaApiErrorKind.Permanent, ex.Kind);
+        Assert.Single(_grafana.Requests); // повторы появятся в пункте 6.5
+    }
+
+    [Fact]
+    public async Task ContractViolation_BodyReadableButContentTypeWrong_ThrowsBadResponse()
+    {
+        // Arrange: тело полностью валидное и читаемое, но заголовок Content-Type нарушает контракт.
+        var body = System.Text.Json.JsonSerializer.Serialize(new { results = new { } });
+        _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.WrongContentTypeResponse(body)));
+        var client = CreateClient();
+
+        // Act
+        var ex = await Assert.ThrowsAsync<GrafanaApiException>(() => client.QueryPanelDataAsync(Query));
+
+        // Assert: ошибка контракта, повтор бессмысленен — ровно один запрос.
+        Assert.Equal("upstream_bad_response", ex.Code);
+        Assert.Equal(GrafanaApiErrorKind.Permanent, ex.Kind);
+        Assert.Contains("Content-Type", ex.Message);
         Assert.Single(_grafana.Requests);
     }
 

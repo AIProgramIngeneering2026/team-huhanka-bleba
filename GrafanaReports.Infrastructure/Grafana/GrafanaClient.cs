@@ -8,13 +8,15 @@ namespace GrafanaReports.Infrastructure.Grafana;
 /// <summary>
 /// Адаптер Grafana HTTP API: выполняет POST /api/ds/query.
 ///
-/// Версия пункта 6.1: успешный вызов через адаптер. Адрес и токен подставляются
-/// из конфигурации (GrafanaClientOptions), поэтому в тестах зависимость направляется
-/// на fake-сервис без учётных данных поставщика. Разбор результата подтверждает
-/// операцию проекта: данные по каждой запрошенной панели.
+/// Контракт успешного ответа (пункт 6.2, docs/tool-contract.md, grafana.collect):
+///   - HTTP 200;
+///   - заголовок Content-Type: application/json (иначе ответ считается нарушающим контракт);
+///   - в теле есть объект "results" с записью на каждый refId, в ней "frames" —
+///     массив фреймов, каждый с "schema" и "data.values".
 ///
-/// Проверка контракта ответа (статусы, Content-Type), проверка содержимого,
-/// таймауты и повторы добавляются следующими шагами практики 6.
+/// При нарушении контракта адаптер возвращает предусмотренную ошибку (Permanent,
+/// повтор бессмысленен). Проверка содержимого, таймауты и повторы добавляются
+/// следующими шагами практики 6.
 /// </summary>
 public class GrafanaClient : IGrafanaClient
 {
@@ -58,7 +60,26 @@ public class GrafanaClient : IGrafanaClient
 
         using (response)
         {
-            if (response.StatusCode != HttpStatusCode.OK)
+            // Тело читаем целиком до разбора: нарушение контракта определяется уже по прочитанному ответу.
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            switch ((int)response.StatusCode)
+            {
+                case 401:
+                case 403:
+                    throw new GrafanaApiException(
+                        "upstream_rejected",
+                        $"Grafana отклонила запрос: {(int)response.StatusCode} — сервисный аккаунт потерял доступ.",
+                        GrafanaApiErrorKind.Permanent, (int)response.StatusCode);
+                case 404:
+                    throw new GrafanaApiException(
+                        "dashboard_not_found",
+                        "Дашборд не найден в Grafana (404).",
+                        GrafanaApiErrorKind.Permanent, 404);
+            }
+
+            if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+                || (int)response.StatusCode >= 500)
             {
                 throw new GrafanaApiException(
                     "upstream_unavailable",
@@ -66,7 +87,24 @@ public class GrafanaClient : IGrafanaClient
                     GrafanaApiErrorKind.Transient, (int)response.StatusCode);
             }
 
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                throw new GrafanaApiException(
+                    "upstream_bad_response",
+                    $"Grafana вернула неожиданный статус {(int)response.StatusCode}.",
+                    GrafanaApiErrorKind.Permanent, (int)response.StatusCode);
+            }
+
+            // Контракт ответа: JSON. Тело при этом полностью прочитано — нарушение именно в заголовке.
+            var contentType = response.Content.Headers.ContentType?.MediaType;
+            if (contentType != "application/json")
+            {
+                throw new GrafanaApiException(
+                    "upstream_bad_response",
+                    $"Ответ нарушает контракт: ожидался Content-Type: application/json, получен '{contentType ?? "нет заголовка"}'.",
+                    GrafanaApiErrorKind.Permanent, 200);
+            }
+
             return ParseBody(query, body);
         }
     }
