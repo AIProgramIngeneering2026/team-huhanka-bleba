@@ -91,7 +91,7 @@ public class ToolTests
     /// </summary>
     public static TheoryData<Tool, string, bool> ReportTools => new()
     {
-        { new GrafanaDataCollectingTool(), "grafana_data_collecting", true },
+        { new GrafanaDataCollectingTool(new EmptyGrafanaClient()), "grafana_data_collecting", true },
         { new PointDataAggregatingTool(), "point_data_aggregating", true },
         { new PdfReportRenderingTool(), "pdf_report_rendering", true }
     };
@@ -110,6 +110,15 @@ public class ToolTests
     }
 
     private static readonly DateOnly Today = new(2026, 12, 6);
+
+    /// <summary>Клиент-заглушка для проверки имени операции: внешние вызовы здесь не выполняются.</summary>
+    private sealed class EmptyGrafanaClient : GrafanaReports.Domain.Grafana.IGrafanaClient
+    {
+        public Task<GrafanaReports.Domain.Grafana.GrafanaQueryResult> QueryPanelDataAsync(
+            GrafanaReports.Domain.Grafana.GrafanaPanelQuery query, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new GrafanaReports.Domain.Grafana.GrafanaQueryResult(
+                Array.Empty<GrafanaReports.Domain.Grafana.GrafanaPanelData>()));
+    }
 
     private sealed record ReportParameters(string DashboardUid, DateOnly From, DateOnly To);
 
