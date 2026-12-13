@@ -40,6 +40,7 @@
     <ProjectReference Include="..\GrafanaReports.Domain\GrafanaReports.Domain.csproj" />
     <ProjectReference Include="..\GrafanaReports.Application\GrafanaReports.Application.csproj" />
     <ProjectReference Include="..\GrafanaReports.Infrastructure\GrafanaReports.Infrastructure.csproj" />
+    <ProjectReference Include="..\GrafanaReports.FakeGrafana\GrafanaReports.FakeGrafana.csproj" />
   </ItemGroup>
 
 </Project>

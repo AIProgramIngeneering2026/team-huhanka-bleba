@@ -41,6 +41,7 @@
   <ItemGroup>
     <ProjectReference Include="..\GrafanaReports.API\GrafanaReports.API.csproj" />
     <ProjectReference Include="..\GrafanaReports.Infrastructure\GrafanaReports.Infrastructure.csproj" />
+    <ProjectReference Include="..\GrafanaReports.FakeGrafana\GrafanaReports.FakeGrafana.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,7 +1,10 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using GrafanaReports.API.Dtos;
+using GrafanaReports.Domain.Grafana;
+using GrafanaReports.FakeGrafana;
 using GrafanaReports.Infrastructure.Data;
+using GrafanaReports.Infrastructure.Grafana;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
@@ -26,6 +29,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
 
+    /// <summary>
+    /// Fake Grafana HTTP API: адрес зависимости IGrafanaClient подменяется на него,
+    /// поэтому тесты не требуют настоящего Grafana и учётных данных поставщика.
+    /// </summary>
+    public FakeGrafanaServer Grafana { get; } = new();
+
     public ApiFactory()
     {
         // Соединение держим открытым всё время жизни фабрики: база SQLite в памяти живёт, пока открыто соединение.
@@ -41,6 +50,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             // Заменяем PostgreSQL на тестовую SQLite, остальная регистрация — как в проде.
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
+
+            // Внешняя интеграция: настоящий адаптер GrafanaClient, но адрес — fake-сервис на localhost.
+            services.RemoveAll<IGrafanaClient>();
+            services.AddSingleton<IGrafanaClient>(_ => new GrafanaClient(
+                new HttpClient { BaseAddress = new Uri(Grafana.BaseUrl) },
+                new GrafanaClientOptions
+                {
+                    BaseUrl = Grafana.BaseUrl,
+                    ApiKey = "test-service-account"
+                }));
         });
     }
 

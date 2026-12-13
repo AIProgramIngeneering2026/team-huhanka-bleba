@@ -4,6 +4,8 @@ using GrafanaReports.API.Dtos;
 using GrafanaReports.Domain;
 using GrafanaReports.Domain.Enums;
 using GrafanaReports.Domain.Repository;
+using GrafanaReports.Domain.Tools;
+using GrafanaReports.FakeGrafana;
 using GrafanaReports.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +24,15 @@ public sealed class JobLifecycleTests : IDisposable
 
     private readonly ApiFactory _factory = new();
 
-    public JobLifecycleTests() => _factory.MigrateDatabase();
+    public JobLifecycleTests()
+    {
+        _factory.MigrateDatabase();
+
+        // Grafana в этих тестах — fake: по умолчанию отвечает валидным контрактом на любой запрос сбора данных.
+        _factory.Grafana.Enqueue(_ => Task.FromResult(
+            FakeGrafanaServer.SuccessResponse((1, 1, 5), (2, 1, 5), (3, 1, 5), (4, 1, 5))));
+        _factory.Grafana.RepeatLastResponse();
+    }
 
     public void Dispose() => _factory.Dispose();
 
@@ -90,6 +100,14 @@ public sealed class JobLifecycleTests : IDisposable
     }
 
     /// <summary>
+    /// Параметры сбора данных для шага grafana_data_collecting; остальные шаги параметры игнорируют.
+    /// </summary>
+    private static readonly GrafanaCollectParameters CollectParameters = new(
+        "team-sla", [1, 2, 3, 4],
+        new DateTimeOffset(new DateTime(2026, 12, 1), TimeSpan.Zero),
+        new DateTimeOffset(new DateTime(2026, 12, 8), TimeSpan.Zero));
+
+    /// <summary>
     /// Один шаг воркера: новый scope (как новая задача), загрузить Job из БД, выполнить следующую операцию.
     /// </summary>
     private async Task<bool> RunWorkerStepAsync(Guid jobId)
@@ -102,7 +120,7 @@ public sealed class JobLifecycleTests : IDisposable
         if (job!.IsTerminated())
             return false;
 
-        await dispatcher.ExecuteOperationAsync(job);
+        await dispatcher.ExecuteOperationAsync(job, CollectParameters);
         return true;
     }
 

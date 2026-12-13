@@ -1,5 +1,7 @@
+using GrafanaReports.Domain.Grafana;
 using GrafanaReports.Domain.Repository;
 using GrafanaReports.Infrastructure.Data;
+using GrafanaReports.Infrastructure.Grafana;
 using GrafanaReports.Infrastructure.Data.Repository;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -21,6 +23,36 @@ public static class DependencyInjection
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
 
+        AddGrafanaClient(services, configuration);
+
         return services;
+    }
+
+    /// <summary>
+    /// Адаптер Grafana HTTP API. Адрес, токен и лимиты ожидания берутся из секции "Grafana";
+    /// в тестах адрес подменяется на fake-сервис, учётные данные поставщика не нужны.
+    /// </summary>
+    private static void AddGrafanaClient(IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection("Grafana");
+        var options = new GrafanaClientOptions
+        {
+            BaseUrl = section[nameof(GrafanaClientOptions.BaseUrl)] ?? "http://localhost:3000",
+            ApiKey = section[nameof(GrafanaClientOptions.ApiKey)],
+            RequestTimeout = TimeSpan.FromSeconds(
+                double.Parse(section[nameof(GrafanaClientOptions.RequestTimeout) + "Seconds"] ?? "30")),
+            OperationTimeout = TimeSpan.FromSeconds(
+                double.Parse(section[nameof(GrafanaClientOptions.OperationTimeout) + "Seconds"] ?? "90")),
+            MaxAttempts = int.Parse(section[nameof(GrafanaClientOptions.MaxAttempts)] ?? "3")
+        };
+
+        services.AddSingleton(options);
+        services.AddSingleton<IGrafanaClient>(sp =>
+        {
+            var http = new HttpClient { BaseAddress = new Uri(options.BaseUrl) };
+            // Таймаут одной попытки; общий предел ожидания операции соблюдает сам адаптер.
+            http.Timeout = options.RequestTimeout;
+            return new GrafanaClient(http, options);
+        });
     }
 }
