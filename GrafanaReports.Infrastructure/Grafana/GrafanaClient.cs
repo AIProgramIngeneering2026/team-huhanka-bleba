@@ -12,7 +12,7 @@ namespace GrafanaReports.Infrastructure.Grafana;
 ///   - HTTP 200;
 ///   - заголовок Content-Type: application/json (иначе ответ считается нарушающим контракт);
 ///   - в теле есть объект "results" с записью на каждый refId, в ней "frames" —
-///     массив фреймов, каждый с "schema" и "data.values".
+///     непустой массив фреймов, каждый с "schema" и "data.values".
 ///
 /// При нарушении контракта адаптер возвращает предусмотренную ошибку (Permanent,
 /// повтор бессмысленен). Проверка содержимого, таймауты и повторы добавляются
@@ -156,6 +156,16 @@ public class GrafanaClient : IGrafanaClient
             throw new GrafanaApiException(
                 "upstream_bad_response",
                 $"Ответ нарушает контракт: для панели {refId} нет массива 'frames'.",
+                GrafanaApiErrorKind.Permanent, 200);
+        }
+
+        // Пункт 6.3: допустимые статус и заголовки, но данных нет — это ошибочное содержимое:
+        // повтор не поможет, operation не может считаться выполненной.
+        if (frames.GetArrayLength() == 0)
+        {
+            throw new GrafanaApiException(
+                "upstream_bad_response",
+                $"Grafana вернула пустые данные панели {refId}: 'frames' пуст.",
                 GrafanaApiErrorKind.Permanent, 200);
         }
 

@@ -14,6 +14,8 @@ namespace GrafanaReports.UnitTests;
 /// Пункт 6.1: успешный вызов через адаптер подтверждает результат операции.
 /// Пункт 6.2: HTTP-статус и обязательные заголовки по контракту; при нарушении
 /// адаптер возвращает предусмотренную ошибку.
+/// Пункт 6.3: валидный статус и заголовки, но ошибочное содержимое (пустые frames);
+/// регрессия: без проверки содержимого Tool выдавал бы пустой отчёт как успешный.
 /// </summary>
 public class GrafanaClientTests : IAsyncLifetime
 {
@@ -130,6 +132,43 @@ public class GrafanaClientTests : IAsyncLifetime
         Assert.Equal(GrafanaApiErrorKind.Permanent, ex.Kind);
         Assert.Contains("Content-Type", ex.Message);
         Assert.Single(_grafana.Requests);
+    }
+
+    #endregion
+
+    #region 6.3 Содержимое при валидном контракте
+
+    [Fact]
+    public async Task ValidContractButEmptyFrames_ThrowsBadResponse()
+    {
+        // Arrange: 200 OK, application/json, но 'frames' пустой — данных нет.
+        _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.EmptyFramesResponse(2, 4)));
+        var client = CreateClient();
+
+        // Act
+        var ex = await Assert.ThrowsAsync<GrafanaApiException>(() => client.QueryPanelDataAsync(Query));
+
+        // Assert: содержимое проверено, повтор не делается.
+        Assert.Equal("upstream_bad_response", ex.Code);
+        Assert.Equal(GrafanaApiErrorKind.Permanent, ex.Kind);
+        Assert.Contains("пустые данные", ex.Message);
+        Assert.Single(_grafana.Requests);
+    }
+
+    [Fact]
+    public async Task Tool_EmptyFrames_FailsWithContractError_NotSuccess()
+    {
+        // Регрессия 6.3: без проверки содержимого Tool считал бы такой ответ успехом
+        // и выдавал бы пустой отчёт как корректный. С проверкой — предсказуемая ошибка.
+        _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.EmptyFramesResponse(2, 4)));
+        var tool = new GrafanaDataCollectingTool(CreateClient());
+
+        // Act
+        var result = await tool.ExecuteAsync(ValidParameters());
+
+        // Assert
+        Assert.False(result.Success);
+        Assert.Contains("upstream_bad_response", result.Error);
     }
 
     #endregion
