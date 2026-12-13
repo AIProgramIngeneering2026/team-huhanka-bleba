@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using GrafanaReports.Domain.Grafana;
 using GrafanaReports.Domain.Tools;
@@ -11,11 +12,12 @@ namespace GrafanaReports.UnitTests;
 /// HTTP API через адрес из конфигурации, поэтому здесь адрес подменяется на fake-сервис
 /// (GrafanaReports.FakeGrafana) — тесты доступны из чистого клона без учётных данных поставщика.
 ///
-/// Пункт 6.1: успешный вызов через адаптер подтверждает результат операции.
-/// Пункт 6.2: HTTP-статус и обязательные заголовки по контракту; при нарушении
-/// адаптер возвращает предусмотренную ошибку.
-/// Пункт 6.3: валидный статус и заголовки, но ошибочное содержимое (пустые frames);
-/// регрессия: без проверки содержимого Tool выдавал бы пустой отчёт как успешный.
+/// Покрывает:
+///   6.1 успешный вызов через адаптер и результат операции в проекте;
+///   6.2 контракт ответа: HTTP-статус и обязательные заголовки, нарушенный контракт — предсказуемая ошибка;
+///   6.3 валидный статус и заголовки, но ошибочное содержимое (пустые frames);
+///   6.4 таймаут попытки и общий предел ожидания операции;
+///   6.5 ограниченные повторы: причины (Transient/Permanent), лимит попыток и общий бюджет времени.
 /// </summary>
 public class GrafanaClientTests : IAsyncLifetime
 {
@@ -101,8 +103,9 @@ public class GrafanaClientTests : IAsyncLifetime
     [InlineData(HttpStatusCode.BadGateway, "upstream_unavailable")]  // 5xx — временный сбой
     public async Task UnexpectedStatus_ThrowsContractError(HttpStatusCode status, string expectedCode)
     {
-        // Arrange: статус вне контракта успеха.
+        // Arrange: статус вне контракта успеха; повторяем, чтобы Transient-случай не упёрся в пустой скрипт.
         _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.StatusResponse(status)));
+        _grafana.RepeatLastResponse();
         var client = CreateClient();
 
         // Act
@@ -113,7 +116,9 @@ public class GrafanaClientTests : IAsyncLifetime
         Assert.Equal((int)status, ex.StatusCode);
         Assert.Equal(status == HttpStatusCode.BadGateway
             ? GrafanaApiErrorKind.Transient : GrafanaApiErrorKind.Permanent, ex.Kind);
-        Assert.Single(_grafana.Requests); // повторы появятся в пункте 6.5
+
+        // Permanent — один запрос без повторов; Transient — ровно лимит попыток.
+        Assert.Equal(status == HttpStatusCode.BadGateway ? 3 : 1, _grafana.RequestCount);
     }
 
     [Fact]
@@ -169,6 +174,91 @@ public class GrafanaClientTests : IAsyncLifetime
         // Assert
         Assert.False(result.Success);
         Assert.Contains("upstream_bad_response", result.Error);
+    }
+
+    #endregion
+
+    #region 6.4 Ограничение ожидания
+
+    [Fact]
+    public async Task SlowResponse_RequestTimeoutFailsAttemptAndStopsAtOperationTimeout()
+    {
+        // Arrange: fake отвечает через 2 с; таймаут попытки 300 мс, общий бюджет 1.5 с, попыток можно 10.
+        _grafana.Enqueue(async _ =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            return FakeGrafanaServer.SuccessResponse((2, 1, 1));
+        });
+        _grafana.RepeatLastResponse();
+        var client = CreateClient(requestTimeout: TimeSpan.FromMilliseconds(300),
+            operationTimeout: TimeSpan.FromMilliseconds(1500), maxAttempts: 10);
+
+        // Act
+        var sw = Stopwatch.StartNew();
+        var ex = await Assert.ThrowsAsync<GrafanaApiException>(() => client.QueryPanelDataAsync(Query));
+        sw.Stop();
+
+        // Assert: операция завершилась ошибкой таймаута, не дожидаясь ответа fake,
+        // и общий бюджет остановил повторы раньше лимита попыток.
+        Assert.Equal("timeout", ex.Code);
+        Assert.True(ex.IsTransient);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1.9),
+            $"Операция должна завершиться по общему бюджету, а не ждать ответ: {sw.Elapsed}");
+        Assert.True(_grafana.RequestCount < 10,
+            $"Общий бюджет должен ограничить повторы: запросов {_grafana.RequestCount} при лимите 10 попыток.");
+    }
+
+    #endregion
+
+    #region 6.5 Ограниченные повторы
+
+    [Fact]
+    public async Task TransientFailures_ThenSuccess_RetriesWithinLimit()
+    {
+        // Arrange: два временных сбоя подряд, затем успешный ответ — повтор разрешён и успешен.
+        _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.StatusResponse(HttpStatusCode.ServiceUnavailable)));
+        _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.StatusResponse(HttpStatusCode.TooManyRequests)));
+        _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.SuccessResponse((2, 1, 3), (4, 1, 3))));
+        var client = CreateClient(maxAttempts: 3);
+
+        // Act
+        var result = await client.QueryPanelDataAsync(Query);
+
+        // Assert
+        Assert.Equal(2, result.Panels.Count);
+        Assert.Equal(3, _grafana.RequestCount); // исчерпаны не все попытки: успех на третьей
+    }
+
+    [Fact]
+    public async Task PermanentFailure_NoRetry_SingleRequest()
+    {
+        // Arrange: 401 — отказ поставщика, повторять нельзя.
+        _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.StatusResponse(HttpStatusCode.Unauthorized)));
+        var client = CreateClient(maxAttempts: 3);
+
+        // Act
+        var ex = await Assert.ThrowsAsync<GrafanaApiException>(() => client.QueryPanelDataAsync(Query));
+
+        // Assert
+        Assert.Equal("upstream_rejected", ex.Code);
+        Assert.Equal(GrafanaApiErrorKind.Permanent, ex.Kind);
+        Assert.Single(_grafana.Requests); // ни одного повтора
+    }
+
+    [Fact]
+    public async Task TransientFailures_Always_FailsAfterMaxAttempts()
+    {
+        // Arrange: Grafana недоступна постоянно — лимит попыток останавливает операцию.
+        _grafana.Enqueue(_ => Task.FromResult(FakeGrafanaServer.StatusResponse(HttpStatusCode.ServiceUnavailable)));
+        _grafana.RepeatLastResponse();
+        var client = CreateClient(maxAttempts: 3);
+
+        // Act
+        var ex = await Assert.ThrowsAsync<GrafanaApiException>(() => client.QueryPanelDataAsync(Query));
+
+        // Assert
+        Assert.Equal("upstream_unavailable", ex.Code);
+        Assert.Equal(3, _grafana.RequestCount); // ровно лимит, не больше
     }
 
     #endregion

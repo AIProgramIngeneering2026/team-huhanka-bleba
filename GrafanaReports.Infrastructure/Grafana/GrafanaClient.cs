@@ -6,17 +6,25 @@ using GrafanaReports.Domain.Grafana;
 namespace GrafanaReports.Infrastructure.Grafana;
 
 /// <summary>
-/// Адаптер Grafana HTTP API: выполняет POST /api/ds/query.
+/// Адаптер Grafana HTTP API: выполняет POST /api/ds/query и проверяет ответ по контракту.
 ///
-/// Контракт успешного ответа (пункт 6.2, docs/tool-contract.md, grafana.collect):
+/// Контракт успешного ответа (docs/tool-contract.md, grafana.collect):
 ///   - HTTP 200;
 ///   - заголовок Content-Type: application/json (иначе ответ считается нарушающим контракт);
 ///   - в теле есть объект "results" с записью на каждый refId, в ней "frames" —
 ///     непустой массив фреймов, каждый с "schema" и "data.values".
 ///
-/// При нарушении контракта адаптер возвращает предусмотренную ошибку (Permanent,
-/// повтор бессмысленен). Проверка содержимого, таймауты и повторы добавляются
-/// следующими шагами практики 6.
+/// Ошибки:
+///   - 401/403          -> upstream_rejected (Permanent);
+///   - 404              -> dashboard_not_found (Permanent);
+///   - 408/429/5xx      -> upstream_unavailable (Transient);
+///   - прочие статусы, нарушение контракта заголовков или содержимого
+///                       -> upstream_bad_response (Permanent);
+///   - таймаут попытки, обрыв соединения -> timeout / upstream_unavailable (Transient);
+///   - исчерпан общий бюджет времени    -> operation_timeout (Transient, но повтор уже не начинается).
+///
+/// Повторы: только Transient-ошибки, не более MaxAttempts попыток и не дольше
+/// OperationTimeout — общий предел ожидания операции охватывает все попытки.
 /// </summary>
 public class GrafanaClient : IGrafanaClient
 {
@@ -38,6 +46,41 @@ public class GrafanaClient : IGrafanaClient
             throw new ArgumentException("Не запрошено ни одной панели.", nameof(query));
         }
 
+        // Общий предел ожидания операции: охватывает все попытки. Когда бюджет исчерпан,
+        // цикл повторов больше не начинает новые попытки.
+        using var overallCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        overallCts.CancelAfter(_options.OperationTimeout);
+
+        GrafanaApiException? lastTransient = null;
+        for (var attempt = 1; attempt <= _options.MaxAttempts; attempt++)
+        {
+            try
+            {
+                return await SendOnceAsync(query, overallCts.Token);
+            }
+            catch (GrafanaApiException ex) when (cancellationToken.IsCancellationRequested)
+            {
+                // Отменил вызывающая сторона (остановка воркера) — это не сбой Grafana, отмена уходит наверх.
+                throw new OperationCanceledException(cancellationToken);
+            }
+            catch (GrafanaApiException ex) when (ex.IsTransient
+                                                 && attempt < _options.MaxAttempts
+                                                 && !overallCts.Token.IsCancellationRequested)
+            {
+                // Временный сбой — запоминаем и повторяем в пределах лимита попыток и общего времени.
+                lastTransient = ex;
+            }
+        }
+
+        // Попытки закончились: бросаем последнюю временную ошибку (она и есть итог операции).
+        throw lastTransient ?? new GrafanaApiException(
+            "operation_timeout",
+            $"Исчерпан общий лимит ожидания операции Grafana ({_options.OperationTimeout.TotalSeconds:0.#} с).",
+            GrafanaApiErrorKind.Transient);
+    }
+
+    private async Task<GrafanaQueryResult> SendOnceAsync(GrafanaPanelQuery query, CancellationToken cancellationToken)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/ds/query");
         request.Content = new StringContent(BuildPayload(query), Encoding.UTF8, "application/json");
         if (!string.IsNullOrEmpty(_options.ApiKey))
@@ -49,6 +92,16 @@ public class GrafanaClient : IGrafanaClient
         try
         {
             response = await _http.SendAsync(request, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Таймаут попытки (HttpClient.Timeout) или срабатывание общего бюджета ожидания —
+            // сбой ожидания, возвращаем Transient-ошибку по контракту. Отмену вызывающей стороны
+            // QueryPanelDataAsync распознаёт по своему токену и пробрасывает наверх.
+            throw new GrafanaApiException(
+                "timeout",
+                $"Grafana не ответила за отведённое время ({_options.RequestTimeout.TotalSeconds:0.#} с на попытку).",
+                GrafanaApiErrorKind.Transient);
         }
         catch (HttpRequestException)
         {
@@ -109,6 +162,11 @@ public class GrafanaClient : IGrafanaClient
         }
     }
 
+    /// <summary>
+    /// Проверка содержимого: 200 + правильный заголовок ещё не означают, что данные правильные.
+    /// В "results" должен быть ответ на каждый refId, "frames" — непустой массив,
+    /// каждый фрейм — с "schema" и "data.values".
+    /// </summary>
     private static GrafanaQueryResult ParseBody(GrafanaPanelQuery query, string body)
     {
         JsonDocument document;
@@ -159,7 +217,7 @@ public class GrafanaClient : IGrafanaClient
                 GrafanaApiErrorKind.Permanent, 200);
         }
 
-        // Пункт 6.3: допустимые статус и заголовки, но данных нет — это ошибочное содержимое:
+        // Допустимые статус и заголовки, но данных нет — это ошибочное содержимое:
         // повтор не поможет, operation не может считаться выполненной.
         if (frames.GetArrayLength() == 0)
         {
