@@ -1,3 +1,6 @@
+# Практика 7.5: запуск приложения и БД одной командой после клонирования:
+#   cp .env.example .env   # подставить свои значения (секреты в репозитории не хранятся)
+#   docker compose up --build -d
 services:
   postgres:
     image: postgres:16-alpine
@@ -5,7 +8,7 @@ services:
     environment:
       POSTGRES_DB: grafana_reports
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
       - "5432:5432"
     volumes:
@@ -23,7 +26,8 @@ services:
     container_name: grafana-reports-api
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
-      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=grafana_reports;Username=postgres;Password=postgres
+      - ConnectionStrings__DefaultConnection=${CONNECTION_STRING:-Host=postgres;Port=5432;Database=grafana_reports;Username=postgres;Password=postgres}
+      - Jwt__Secret=${JWT_SECRET:-SuperSecretKeyForGrafanaReportsApiThatIsAtLeast32CharactersLong!}
     ports:
       - "8080:8080"
     depends_on:
@@ -37,11 +41,12 @@ services:
     container_name: grafana-reports-worker
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
-      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=grafana_reports;Username=postgres;Password=postgres
+      - ConnectionStrings__DefaultConnection=${CONNECTION_STRING:-Host=postgres;Port=5432;Database=grafana_reports;Username=postgres;Password=postgres}
+      - Jwt__Secret=${JWT_SECRET:-SuperSecretKeyForGrafanaReportsApiThatIsAtLeast32CharactersLong!}
     depends_on:
       postgres:
         condition: service_healthy
-    command: ["dotnet", "GrafanaReports.Worker.dll"]
+    command: ["dotnet", "/app/worker/GrafanaReports.Worker.dll"]
 
 volumes:
   postgres_data:

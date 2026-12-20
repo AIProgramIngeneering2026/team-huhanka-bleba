@@ -29,6 +29,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public const string ViewerPassword = "Viewer@123";
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly bool _unhealthyDatabase;
 
     /// <summary>
     /// Fake Grafana HTTP API: адрес зависимости IGrafanaClient подменяется на него,
@@ -48,6 +49,18 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         _connection.Open();
     }
 
+    /// <summary>
+    /// Фабрика с «лежачей» БД: вместо SQLite — PostgreSQL на заведомо свободном порту.
+    /// Приложение стартует (миграции не накладываются), readiness отчитывает неготовность,
+    /// liveness остаётся живым — так проверяется правило 7.3.
+    /// </summary>
+    public ApiFactory(bool unhealthyDatabase)
+    {
+        _unhealthyDatabase = unhealthyDatabase;
+        if (!unhealthyDatabase)
+            _connection.Open();
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -57,9 +70,19 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureServices(services =>
         {
-            // Заменяем PostgreSQL на тестовую SQLite, остальная регистрация — как в проде.
-            services.RemoveAll<DbContextOptions<AppDbContext>>();
-            services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
+            if (_unhealthyDatabase)
+            {
+                // БД «лежит»: адрес на свободный порт, соединение отказывает сразу.
+                services.RemoveAll<DbContextOptions<AppDbContext>>();
+                services.AddDbContext<AppDbContext>(options => options.UseNpgsql(
+                    "Host=127.0.0.1;Port=1;Database=unavailable;Username=test;Password=test;Timeout=2"));
+            }
+            else
+            {
+                // Заменяем PostgreSQL на тестовую SQLite, остальная регистрация — как в проде.
+                services.RemoveAll<DbContextOptions<AppDbContext>>();
+                services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
+            }
 
             // Внешняя интеграция: настоящий адаптер GrafanaClient, но адрес — fake-сервис на localhost.
             services.RemoveAll<IGrafanaClient>();

@@ -8,7 +8,10 @@ using GrafanaReports.API.Settings;
 using GrafanaReports.Application;
 using GrafanaReports.Domain.Observability;
 using GrafanaReports.Infrastructure;
+using GrafanaReports.Infrastructure.Data;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
@@ -115,6 +118,22 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
+// Схема БД создаётся и обновляется миграциями при старте приложения.
+// Ошибка наложения не роняет приложение: оно стартует и живёт даже при недоступной БД —
+// об этом сообщает readiness (не готов), а liveness остаётся живым.
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        scope.ServiceProvider.GetRequiredService<DatabaseMigrator>().Migrate();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex,
+            "Не удалось наложить миграции при старте: приложение продолжит работу, readiness будет отчётить неготовность.");
+    }
+}
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -134,6 +153,22 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+
+// Состояние сервиса (практика 7.3):
+//   /health/live  — liveness: процесс жив, зависимостей не проверяет;
+//                   временная недоступность БД НЕ делает его неживым.
+//   /health/ready — readiness: готовность принимать работу; не готов,
+//                   если БД, обязательная для приёма Job, недоступна.
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    // Liveness не проверяет зависимости: процесс жив, пока отвечает API.
+    // Временная недоступность БД не должна делать Pod/контейнер «неживым».
+    Predicate = _ => false
+});
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
 
 app.Run();
 

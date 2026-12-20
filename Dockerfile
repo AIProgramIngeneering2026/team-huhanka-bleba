@@ -25,11 +25,14 @@ RUN dotnet publish "GrafanaReports.Worker.csproj" -c Release -o /app/worker_publ
     -p:UseAppHost=false
 
 # Runtime stage
+# API и Worker лежат в разных каталогах: у них разные наборы зависимостей,
+# и в одном каталоге более старые сборки одного и того же Assembly
+# заменяли более новые у другого приложения (FileNotFoundException при старте).
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
 WORKDIR /app
 
-COPY --from=publish /app/publish .
-COPY --from=publish /app/worker_publish .
+COPY --from=publish /app/publish /app/api
+COPY --from=publish /app/worker_publish /app/worker
 
 EXPOSE 8080
 
@@ -37,4 +40,5 @@ ENV ASPNETCORE_URLS=http://+:8080
 ENV ASPNETCORE_ENVIRONMENT=Production
 
 # Run the API by default; override with docker-compose command for Worker
-ENTRYPOINT ["dotnet", "GrafanaReports.API.dll"]
+# (Worker: "dotnet", "/app/worker/GrafanaReports.Worker.dll")
+ENTRYPOINT ["dotnet", "/app/api/GrafanaReports.API.dll"]

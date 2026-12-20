@@ -16,15 +16,16 @@ public sealed class MigrationTests : IDisposable
     [Fact]
     public void Migrate_EmptyDatabase_AppliesAllMigrations()
     {
-        // Arrange
+        // Приложение накладывает миграции при старте (Program.cs): к моменту, когда
+        // фабрика подняла API в памяти, схема уже создана.
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Empty(context.Database.GetAppliedMigrations());
+        Assert.Equal(context.Database.GetMigrations(), context.Database.GetAppliedMigrations());
+        Assert.Empty(context.Database.GetPendingMigrations());
 
-        // Act
+        // Повторное применение ничего не меняет (идемпотентность).
         _factory.MigrateDatabase();
 
-        // Assert
         Assert.Equal(context.Database.GetMigrations(), context.Database.GetAppliedMigrations());
         Assert.Empty(context.Database.GetPendingMigrations());
     }

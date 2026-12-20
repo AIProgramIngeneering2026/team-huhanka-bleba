@@ -3,9 +3,11 @@ using GrafanaReports.Domain.Repository;
 using GrafanaReports.Infrastructure.Data;
 using GrafanaReports.Infrastructure.Grafana;
 using GrafanaReports.Infrastructure.Data.Repository;
+using GrafanaReports.Infrastructure.Health;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace GrafanaReports.Infrastructure;
 
@@ -19,9 +21,17 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(connectionString));
 
+        // Наложение миграций при старте приложения (схема БД создаётся миграциями).
+        services.AddScoped<DatabaseMigrator>();
+
         services.AddScoped<IJobRepository, JobRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
+
+        // Проверка БД для readiness: регистрируется здесь, но маркируется тегом "ready" —
+        // её выполняет только /health/ready, liveness от БД не зависит.
+        services.AddHealthChecks()
+            .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 
         AddGrafanaClient(services, configuration);
 

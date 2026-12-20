@@ -40,3 +40,6 @@ coverage/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local secrets (Practice 7): only .env.example is committed
+.env
