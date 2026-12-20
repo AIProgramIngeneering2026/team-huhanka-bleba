@@ -21,6 +21,13 @@ public class Job
 
     public string? LastExecutedOperationName { get; set; }
 
+    /// <summary>
+    /// Correlation ID HTTP-запроса, создавшего Job.
+    /// Заполняется при создании через API и попадает в журнал фонового выполнения,
+    /// чтобы события одной Job можно было связать с запросом-создателем.
+    /// </summary>
+    public string? CreatedCorrelationId { get; set; }
+
     public State? LastStateBeforeRetry { get; set; }
 
     public JobStrategy Strategy { get; internal set; }

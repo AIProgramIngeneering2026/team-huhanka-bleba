@@ -324,7 +324,7 @@ public class SafetyChecksTests
     public async Task CreateJob_NoAuthorizationHeader_Returns201WithoutClaims()
     {
         // Arrange — без ClaimsPrincipal контроллер не может проверить роль
-        var controller = new JobController(_jobRepository, _idempotencyRepository);
+        var controller = new JobController(_jobRepository, _idempotencyRepository, new GrafanaReports.Domain.Observability.CorrelationContext(), Microsoft.Extensions.Logging.Abstractions.NullLogger<GrafanaReports.API.Controllers.JobController>.Instance);
         SetHttpContext(controller, new HeaderDictionary());
 
         var request = new CreateJobRequest();
@@ -347,7 +347,7 @@ public class SafetyChecksTests
         // Arrange
         var registry = new Domain.Registry();
         var repository = new InMemoryJobRepository();
-        var dispatcher = new Domain.Dispatcher(registry, repository);
+        var dispatcher = new Domain.Dispatcher(registry, repository, Microsoft.Extensions.Logging.Abstractions.NullLogger<Domain.Dispatcher>.Instance);
 
         var job = CreateJobWithStrategy(repository);
 
@@ -381,7 +381,7 @@ public class SafetyChecksTests
         // Arrange
         var registry = new Domain.Registry();
         var repository = new InMemoryJobRepository();
-        var dispatcher = new Domain.Dispatcher(registry, repository);
+        var dispatcher = new Domain.Dispatcher(registry, repository, Microsoft.Extensions.Logging.Abstractions.NullLogger<Domain.Dispatcher>.Instance);
 
         var job = CreateJobWithStrategy(repository);
 
@@ -414,7 +414,7 @@ public class SafetyChecksTests
         // Arrange
         var registry = new Domain.Registry();
         var repository = new InMemoryJobRepository();
-        var dispatcher = new Domain.Dispatcher(registry, repository);
+        var dispatcher = new Domain.Dispatcher(registry, repository, Microsoft.Extensions.Logging.Abstractions.NullLogger<Domain.Dispatcher>.Instance);
 
         var job = CreateJobWithStrategy(repository);
 
@@ -574,7 +574,7 @@ public class SafetyChecksTests
 
     private JobController CreateControllerWithClaims(Guid userId, Role role)
     {
-        var controller = new JobController(_jobRepository, _idempotencyRepository);
+        var controller = new JobController(_jobRepository, _idempotencyRepository, new GrafanaReports.Domain.Observability.CorrelationContext(), Microsoft.Extensions.Logging.Abstractions.NullLogger<GrafanaReports.API.Controllers.JobController>.Instance);
 
         var claims = new List<Claim>
         {

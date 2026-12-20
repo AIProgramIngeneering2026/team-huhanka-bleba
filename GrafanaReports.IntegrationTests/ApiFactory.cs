@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GrafanaReports.IntegrationTests;
@@ -35,6 +36,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     /// </summary>
     public FakeGrafanaServer Grafana { get; } = new();
 
+    /// <summary>
+    /// Сборщик записей журнала: тесты проверяют события Job (идентификаторы,
+    /// correlation ID, коды ошибок, отсутствие секретов) по нему.
+    /// </summary>
+    public CapturingLoggerProvider LogCapture { get; } = new();
+
     public ApiFactory()
     {
         // Соединение держим открытым всё время жизни фабрики: база SQLite в памяти живёт, пока открыто соединение.
@@ -44,6 +51,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+
+        // Все записи журнала API и воркера попадают в LogCapture.
+        builder.ConfigureLogging(logging => logging.AddProvider(LogCapture));
 
         builder.ConfigureServices(services =>
         {

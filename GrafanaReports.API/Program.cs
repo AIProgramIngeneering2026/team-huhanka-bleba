@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Text;
+using GrafanaReports.API.Middleware;
 using GrafanaReports.API.Settings;
 using GrafanaReports.Application;
+using GrafanaReports.Domain.Observability;
 using GrafanaReports.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -87,6 +89,10 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy("ViewerOrAdministrator", policy =>
         policy.RequireRole("Administrator", "Viewer"));
 
+// Correlation ID текущего запроса: middleware подставляет значение заголовка
+// X-Correlation-ID (или генерирует его), контроллеры читают через этот порт.
+builder.Services.AddScoped<ICorrelationContext, CorrelationContext>();
+
 // Custom layers
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -99,6 +105,11 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+// Correlation ID: каждый запрос получает свой идентификатор, он возвращается
+// в заголовке ответа и попадает в записи журнала, связанные с обработкой запроса.
+// Стоит снаружи обработчика исключений, чтобы итог запроса (в том числе 500) тоже попал в журнал.
+app.UseMiddleware<CorrelationIdMiddleware>();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
