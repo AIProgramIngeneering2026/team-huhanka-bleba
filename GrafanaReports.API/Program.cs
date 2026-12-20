@@ -1,5 +1,8 @@
 using System.Reflection;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Unicode;
 using GrafanaReports.API.Middleware;
 using GrafanaReports.API.Settings;
 using GrafanaReports.Application;
@@ -10,6 +13,19 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Журнал — по одной JSON-записи на строку: время (UTC), уровень, сообщение и поля события (JobId, CorrelationId, ...).
+// Консольный журнал по умолчанию время не пишет, а без него события одной Job нельзя выстроить по порядку.
+builder.Logging.AddJsonConsole(options =>
+{
+    options.UseUtcTimestamp = true;
+    options.TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+    options.JsonWriterOptions = new JsonWriterOptions
+    {
+        // Без этого кириллица в журнале превращается в \uXXXX.
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
+    };
+});
 
 // Add services to the container.
 builder.Services.AddControllers();

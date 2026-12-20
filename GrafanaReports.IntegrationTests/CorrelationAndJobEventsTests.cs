@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using Xunit.Abstractions;
 using System.Net.Http.Json;
+using System.Text.Json;
 using GrafanaReports.API.Dtos;
+using GrafanaReports.API.Middleware;
 using GrafanaReports.Domain;
 using GrafanaReports.Domain.Enums;
 using GrafanaReports.Domain.Observability;
@@ -11,6 +13,9 @@ using GrafanaReports.Domain.Tools;
 using GrafanaReports.FakeGrafana;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Console;
+using Microsoft.Extensions.Options;
 
 namespace GrafanaReports.IntegrationTests;
 
@@ -187,11 +192,95 @@ public sealed class CorrelationAndJobEventsTests : IDisposable
             e.Level == LogLevel.Warning &&
             e.Text.Contains("Job operation failed") &&
             e.Text.Contains(failed.Id.ToString()) &&
-            e.Text.Contains("upstream_unavailable"));
+            e.Text.Contains("ErrorCode=upstream_unavailable,"));
         Assert.Contains(failureFactory.LogCapture.Entries, e =>
             e.Level == LogLevel.Error &&
             e.Text.Contains("Job failed") &&
-            e.Text.Contains(failed.Id.ToString()));
+            e.Text.Contains(failed.Id.ToString()) &&
+            e.Text.Contains("ErrorCode=upstream_unavailable,"));
+    }
+
+    [Fact]
+    public async Task InvalidParameters_JobFailedEvent_HasInvalidParametersCode()
+    {
+        // Arrange
+        var client = await _factory.CreateAuthorizedClientAsync(ApiFactory.AdminUsername, ApiFactory.AdminPassword);
+        var created = await (await client.PostAsJsonAsync("/api/job", new CreateJobRequest()))
+            .Content.ReadFromJsonAsync<JobResponse>();
+
+        // Act — пустой список панелей не проходит проверку параметров Tool
+        await RunWorkerStepAsync(_factory, created!.Id, CollectParameters with { PanelIds = [] });
+
+        // Assert
+        Assert.Contains(_factory.LogCapture.Entries, e =>
+            e.Level == LogLevel.Error &&
+            e.Text.Contains("Job failed") &&
+            e.Text.Contains(created.Id.ToString()) &&
+            e.Text.Contains("ErrorCode=invalid_parameters,"));
+    }
+
+    public static TheoryData<string> UnacceptableCorrelationIds => new()
+    {
+        new string('a', CorrelationIdMiddleware.MaxLength + 1),
+        new string('a', 300), // не поместилось бы в колонку Job на 256 символов
+        "id with spaces",
+        "id{JobId}"
+    };
+
+    [Theory]
+    [MemberData(nameof(UnacceptableCorrelationIds))]
+    public async Task CreateJob_UnacceptableCorrelationId_IsReplacedWithGeneratedOne(string unacceptable)
+    {
+        // Arrange
+        var client = await _factory.CreateAuthorizedClientAsync(ApiFactory.AdminUsername, ApiFactory.AdminPassword);
+        client.DefaultRequestHeaders.Add("X-Correlation-ID", unacceptable);
+
+        // Act
+        var response = await client.PostAsJsonAsync("/api/job", new CreateJobRequest());
+
+        // Assert — Job создана, а вместо значения клиента везде стоит ID сервера
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.True(Guid.TryParse(response.Headers.GetValues("X-Correlation-ID").Single(), out _));
+        Assert.DoesNotContain(_factory.LogCapture.Entries, e => e.Text.Contains(unacceptable));
+    }
+
+    [Fact]
+    public async Task CreateJob_CorrelationIdOfMaxLength_IsKept()
+    {
+        // Arrange
+        var longest = new string('a', CorrelationIdMiddleware.MaxLength);
+        var client = await _factory.CreateAuthorizedClientAsync(ApiFactory.AdminUsername, ApiFactory.AdminPassword);
+        client.DefaultRequestHeaders.Add("X-Correlation-ID", longest);
+
+        // Act
+        var response = await client.PostAsJsonAsync("/api/job", new CreateJobRequest());
+
+        // Assert
+        Assert.Equal(longest, response.Headers.GetValues("X-Correlation-ID").Single());
+    }
+
+    [Fact]
+    public void ConsoleLog_JobEvent_IsJsonWithTimeLevelAndFields()
+    {
+        // Arrange — форматтер, который приложение выбрало для консоли
+        var selected = _factory.Services.GetRequiredService<IOptions<ConsoleLoggerOptions>>().Value.FormatterName;
+        var formatter = _factory.Services.GetServices<ConsoleFormatter>().Single(f => f.Name == selected);
+        var fields = new Dictionary<string, object?> { ["JobId"] = "job-1", ["ErrorCode"] = "timeout" };
+        var entry = new LogEntry<IReadOnlyCollection<KeyValuePair<string, object?>>>(
+            LogLevel.Error, "Test", default, fields, null, (_, _) => "Job failed: причина");
+        using var writer = new StringWriter();
+        var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+
+        // Act
+        formatter.Write(in entry, null, writer);
+
+        // Assert
+        var json = JsonDocument.Parse(writer.ToString()).RootElement;
+        Assert.InRange(json.GetProperty("Timestamp").GetDateTimeOffset(), before, DateTimeOffset.UtcNow.AddSeconds(1));
+        Assert.Equal("Error", json.GetProperty("LogLevel").GetString());
+        Assert.Equal("job-1", json.GetProperty("State").GetProperty("JobId").GetString());
+        Assert.Equal("timeout", json.GetProperty("State").GetProperty("ErrorCode").GetString());
+        Assert.Contains("причина", writer.ToString()); // кириллица не экранирована
     }
 
     [Fact]
@@ -218,7 +307,7 @@ public sealed class CorrelationAndJobEventsTests : IDisposable
     /// <summary>Один шаг воркера: scope, загрузка Job из БД, выполнение следующей операции.</summary>
     private Task RunWorkerStepAsync(Guid jobId) => RunWorkerStepAsync(_factory, jobId);
 
-    private static async Task RunWorkerStepAsync(ApiFactory factory, Guid jobId)
+    private static async Task RunWorkerStepAsync(ApiFactory factory, Guid jobId, GrafanaCollectParameters? parameters = null)
     {
         using var scope = factory.Services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IJobRepository>();
@@ -229,6 +318,6 @@ public sealed class CorrelationAndJobEventsTests : IDisposable
         if (job!.IsTerminated())
             return;
 
-        await dispatcher.ExecuteOperationAsync(job, CollectParameters);
+        await dispatcher.ExecuteOperationAsync(job, parameters ?? CollectParameters);
     }
 }

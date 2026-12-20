@@ -4,7 +4,8 @@ namespace GrafanaReports.API.Middleware;
 
 /// <summary>
 /// Назначает каждому HTTP-запросу correlation ID:
-///   1. берёт значение заголовка <c>X-Correlation-ID</c>, если клиент его передал;
+///   1. берёт значение заголовка <c>X-Correlation-ID</c>, если клиент его передал и оно допустимо:
+///      до <see cref="MaxLength"/> символов, только латинские буквы, цифры и «-», «_», «.», «:»;
 ///   2. иначе генерирует новый GUID;
 ///   3. возвращает его в ответе тем же заголовком и кладёт в ambient-контекст
 ///      (<see cref="CurrentCorrelation"/>), откуда его читают контроллеры и журнал.
@@ -15,6 +16,12 @@ namespace GrafanaReports.API.Middleware;
 public sealed class CorrelationIdMiddleware
 {
     public const string HeaderName = "X-Correlation-ID";
+
+    /// <summary>
+    /// Предельная длина ID от клиента. Значение сохраняется в Job (колонка на 256 символов):
+    /// без ограничения PostgreSQL отклонил бы запись и создание Job закончилось бы ответом 500.
+    /// </summary>
+    public const int MaxLength = 128;
 
     private readonly RequestDelegate _next;
     private readonly ILogger<CorrelationIdMiddleware> _logger;
@@ -27,9 +34,9 @@ public sealed class CorrelationIdMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        var correlationId = context.Request.Headers[HeaderName]
-            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim()
-            ?? Guid.NewGuid().ToString("D");
+        var provided = context.Request.Headers[HeaderName]
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim();
+        var correlationId = IsValid(provided) ? provided! : Guid.NewGuid().ToString("D");
 
         CurrentCorrelation.Value = correlationId;
         context.Response.Headers[HeaderName] = correlationId;
@@ -46,4 +53,8 @@ public sealed class CorrelationIdMiddleware
         _logger.HttpRequestCompleted(
             context.Request.Method, context.Request.Path, context.Response.StatusCode, correlationId);
     }
+
+    private static bool IsValid(string? value) =>
+        value is { Length: > 0 and <= MaxLength }
+        && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':');
 }
