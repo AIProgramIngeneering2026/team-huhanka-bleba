@@ -1,8 +1,11 @@
+using GrafanaReports.Domain.Observability;
 using GrafanaReports.Domain.Entities;
 using GrafanaReports.Domain.Enums;
 using GrafanaReports.Domain.Exceptions;
+using GrafanaReports.Domain.Grafana;
 using GrafanaReports.Domain.Repository;
 using GrafanaReports.Domain.Tools;
+using Microsoft.Extensions.Logging;
 
 namespace GrafanaReports.Domain;
 
@@ -19,11 +22,13 @@ public class Dispatcher
 
     private readonly Registry _registry;
     private readonly IJobRepository _repository;
+    private readonly ILogger<Dispatcher> _logger;
 
-    public Dispatcher(Registry registry, IJobRepository repository)
+    public Dispatcher(Registry registry, IJobRepository repository, ILogger<Dispatcher> logger)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         RetriesPerToolCount = 3;
     }
 
@@ -68,9 +73,18 @@ public class Dispatcher
             await _repository.UpdateJobWithHistoryAsync(job, executionHistories, cancellationToken);
         }
 
+        // Correlation ID фонового выполнения: ID запроса, создавшего Job (хранится в Job),
+        // а если его нет — ambient ID текущего контекста (например, ручной запуск).
+        var correlationId = job.CreatedCorrelationId ?? CurrentCorrelation.Value;
+
+        _logger.JobExecutionStarted(job.Id, correlationId, operation.ExecutingOperationName);
+
         var tool = _registry.GetTool(operation.ExecutingOperationName);
 
         ToolResult result = null!;
+        // Причина последней неудачной попытки: с ней Job уходит в Failed, она же попадает в итоговое событие.
+        var lastErrorCode = "job_failed";
+        string? lastErrorText = null;
         for (var i = 0; i < (tool is IRetryableTool ? RetriesPerToolCount : 1); i++)
         {
             try
@@ -79,6 +93,8 @@ public class Dispatcher
             }
             catch (ArgumentException)
             {
+                lastErrorCode = "invalid_parameters";
+                lastErrorText = "неверные параметры операции";
                 break;
             }
             // Отмена нашим токеном — это остановка воркера, а не сбой Tool: не повторяем и не переводим Job в Failed,
@@ -88,6 +104,11 @@ public class Dispatcher
                                        && !(ex is OperationCanceledException
                                             && cancellationToken.IsCancellationRequested))
             {
+                lastErrorCode = ex is GrafanaApiException grafana ? grafana.Code : "tool_exception";
+                lastErrorText = ex.Message;
+                _logger.JobOperationFailed(
+                    job.Id, correlationId, operation.ExecutingOperationName, i + 1,
+                    lastErrorCode, lastErrorText);
                 executionHistories.Add(new JobExecutionHistory(
                     job.Id,
                     operation.ExecutingOperationName,
@@ -107,6 +128,11 @@ public class Dispatcher
 
             if (result is { Success: false })
             {
+                lastErrorCode = result.ErrorCode ?? "tool_failure";
+                lastErrorText = result.Error;
+                _logger.JobOperationFailed(
+                    job.Id, correlationId, operation.ExecutingOperationName, i + 1,
+                    lastErrorCode, lastErrorText);
                 executionHistories.Add(new JobExecutionHistory(
                     job.Id,
                     operation.ExecutingOperationName,
@@ -120,6 +146,8 @@ public class Dispatcher
                 continue;
             }
 
+            _logger.JobOperationCompleted(
+                job.Id, correlationId, operation.ExecutingOperationName, i + 1);
             executionHistories.Add(new JobExecutionHistory(
                 job.Id,
                 operation.ExecutingOperationName,
@@ -132,6 +160,9 @@ public class Dispatcher
 
         if (result is not { Success: true })
         {
+            _logger.JobFailed(
+                job.Id, correlationId, lastErrorCode,
+                lastErrorText ?? "операция не выполнена после всех попыток");
             job.Transition(State.Failed);
             await _repository.UpdateJobWithHistoryAsync(job, executionHistories, cancellationToken);
             return null;
@@ -141,6 +172,10 @@ public class Dispatcher
         job.Transition(nextOperation.ExecutingState);
         job.LastExecutedOperationName = operation.ExecutingOperationName;
         await _repository.UpdateJobWithHistoryAsync(job, executionHistories, cancellationToken);
+
+        if (nextOperation.ExecutingState == State.Delivered)
+            _logger.JobExecutionCompleted(job.Id, correlationId);
+
         return result.Data;
     }
 

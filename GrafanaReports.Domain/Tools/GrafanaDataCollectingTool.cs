@@ -64,7 +64,7 @@ public class GrafanaDataCollectingTool : Tool, IRetryableTool
         {
             // Отказ внешней системы — предсказуемая ошибка операции с кодом по контракту,
             // без секретов (токены и подписанные URL адаптер в сообщение не кладёт).
-            return ToolResult.Fail($"[{ex.Code}] {ex.Message}");
+            return ToolResult.Fail($"[{ex.Code}] {ex.Message}", ex.Code);
         }
     }
 }

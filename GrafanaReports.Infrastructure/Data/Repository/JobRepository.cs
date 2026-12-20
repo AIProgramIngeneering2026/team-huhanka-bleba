@@ -55,9 +55,14 @@ public class JobRepository : IJobRepository
             AttachModified(job);
             await _context.SaveChangesAsync(cancellationToken);
 
-            // Записываем историю выполнения
+            // Записываем историю выполнения. Один запуск операции может передать один и тот же
+            // список истории несколько раз (попытка за попыткой) — пропускаем записи, которые
+            // уже сохранены/отслеживаются в этом контексте, иначе конфликт ключей EF.
             foreach (var history in histories)
             {
+                if (_context.JobExecutionHistories.Local.Any(e => e.Id == history.Id))
+                    continue;
+
                 var historyEntity = new JobExecutionHistoryEntity
                 {
                     Id = history.Id,

@@ -21,7 +21,7 @@ public class DispatcherTests
     {
         _registry = new Registry();
         _repository = new InMemoryJobRepository();
-        _dispatcher = new Dispatcher(_registry, _repository);
+        _dispatcher = new Dispatcher(_registry, _repository, Microsoft.Extensions.Logging.Abstractions.NullLogger<Dispatcher>.Instance);
     }
 
     #region Успешное выполнение операции
@@ -472,14 +472,14 @@ public class DispatcherTests
     public void Constructor_NullRegistry_ThrowsArgumentNullException()
     {
         // Act & Assert
-        Assert.Throws<ArgumentNullException>(() => new Dispatcher(null!, _repository));
+        Assert.Throws<ArgumentNullException>(() => new Dispatcher(null!, _repository, Microsoft.Extensions.Logging.Abstractions.NullLogger<Dispatcher>.Instance));
     }
 
     [Fact]
     public void Constructor_NullStorage_ThrowsArgumentNullException()
     {
         // Act & Assert
-        Assert.Throws<ArgumentNullException>(() => new Dispatcher(_registry, null!));
+        Assert.Throws<ArgumentNullException>(() => new Dispatcher(_registry, null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<Dispatcher>.Instance));
     }
 
     #endregion

@@ -62,6 +62,10 @@ namespace GrafanaReports.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CreatedCorrelationId")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("LastExecutedOperationName")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");

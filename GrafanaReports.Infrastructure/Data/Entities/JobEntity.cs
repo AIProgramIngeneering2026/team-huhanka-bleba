@@ -16,6 +16,11 @@ public class JobEntity
 
     public string? LastExecutedOperationName { get; set; }
 
+    /// <summary>
+    /// Correlation ID запроса, создавшего Job (см. Job.CreatedCorrelationId).
+    /// </summary>
+    public string? CreatedCorrelationId { get; set; }
+
     public State? LastStateBeforeRetry { get; set; }
 
     public JobStrategy Strategy { get; set; }
@@ -29,6 +34,7 @@ public class JobEntity
             State = State,
             LastExecutedOperationName = LastExecutedOperationName,
             LastStateBeforeRetry = LastStateBeforeRetry,
+            CreatedCorrelationId = CreatedCorrelationId,
             Strategy = Strategy
         };
         return job;
@@ -43,6 +49,7 @@ public class JobEntity
             State = domain.State,
             LastExecutedOperationName = domain.LastExecutedOperationName,
             LastStateBeforeRetry = domain.LastStateBeforeRetry,
+            CreatedCorrelationId = domain.CreatedCorrelationId,
             Strategy = domain.Strategy
         };
     }

@@ -40,6 +40,7 @@ public sealed class AppDbContext : DbContext
                     v => JsonSerializer.Serialize(v, JsonDefaults),
                     v => JsonSerializer.Deserialize<JobStrategy>(v, JsonDefaults) ?? new JobStrategy()));
             entity.Property(e => e.LastExecutedOperationName).HasMaxLength(256);
+            entity.Property(e => e.CreatedCorrelationId).HasMaxLength(256);
         });
 
         modelBuilder.Entity<UserEntity>(entity =>

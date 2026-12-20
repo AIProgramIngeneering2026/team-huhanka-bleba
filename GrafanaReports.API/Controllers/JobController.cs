@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using GrafanaReports.API.Dtos;
 using GrafanaReports.Domain.Entities;
+using GrafanaReports.Domain.Observability;
 using GrafanaReports.Domain.Enums;
 using GrafanaReports.Domain.Repository;
 using Microsoft.AspNetCore.Authorization;
@@ -21,14 +22,22 @@ public class JobController : ControllerBase
 {
     private readonly IJobRepository _jobRepository;
     private readonly IIdempotencyRepository _idempotencyRepository;
+    private readonly ICorrelationContext _correlation;
+    private readonly ILogger<JobController> _logger;
 
     /// <summary>
     /// Конструктор контроллера.
     /// </summary>
-    public JobController(IJobRepository jobRepository, IIdempotencyRepository idempotencyRepository)
+    public JobController(
+        IJobRepository jobRepository,
+        IIdempotencyRepository idempotencyRepository,
+        ICorrelationContext correlation,
+        ILogger<JobController> logger)
     {
         _jobRepository = jobRepository;
         _idempotencyRepository = idempotencyRepository;
+        _correlation = correlation;
+        _logger = logger;
     }
 
     /// <summary>
@@ -102,7 +111,11 @@ public class JobController : ControllerBase
         var job = new Job();
         job.OwnerId = GetCurrentUserId();
         job.UpdateStrategy(JobStrategy.CreateReportDefault());
+        // Correlation ID запроса создания сохраняется вместе с Job:
+        // фоновые события выполнения ссылаются на него, чтобы их можно было связать.
+        job.CreatedCorrelationId = _correlation.CorrelationId;
         await _jobRepository.AddAsync(job);
+        _logger.JobCreated(job.Id, job.CreatedCorrelationId);
 
         // Сохраняем запись для последующей идемпотентности
         if (!string.IsNullOrEmpty(idempotencyKey))
@@ -154,6 +167,10 @@ public class JobController : ControllerBase
                 Title = "Access denied",
                 Detail = $"User '{currentUserId}' does not have access to this job."
             });
+
+        // Событие чтения состояния: у этого запроса свой correlation ID,
+        // а job_id связывает запись с событиями создания и фонового выполнения.
+        _logger.JobStateRead(jobId, _correlation.CorrelationId);
 
         return Ok(MapToResponse(job));
     }
