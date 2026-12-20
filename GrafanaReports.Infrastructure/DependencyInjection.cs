@@ -21,6 +21,9 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(connectionString));
 
+        // Наложение миграций при старте приложения (схема БД создаётся миграциями).
+        services.AddScoped<DatabaseMigrator>();
+
         services.AddScoped<IJobRepository, JobRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
