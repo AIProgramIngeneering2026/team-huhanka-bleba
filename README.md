@@ -73,6 +73,38 @@ docker compose down        # остановить, данные БД сохра�
 docker compose down -v     # остановить и удалить данные БД
 ```
 
+## Анализ завершённой Job (mock-агент)
+
+Практика 8: по завершённой (терминальной) Job оператор запрашивает анализ — сервис передаёт
+агенту только разрешённые поля (`job_id`, `state`, `last_operation`, `outcome`), а код проверяет
+ответ. Агент — **mock** (заранее подготовленные ответы), LLM, внешние API и ключи не нужны.
+Предложенное действие сервис **не выполняет**: решение принимает оператор.
+
+Демонстрация (нужны логин и ID завершённой Job; токен — из `POST /api/auth/login`):
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8080/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"Admin@123"}' | jq -r .token)
+JOB_ID=<id завершённой Job>
+
+# 1. Запрос анализа → 201, предложение со статусом AwaitingDecision
+#    (решение принимает человек, даже если уверенность агента равна 1)
+curl -i -X POST http://localhost:8080/api/job/$JOB_ID/analysis
+
+# 2. Чтение предложения и решения (доступно и после перезапуска приложения)
+curl -s http://localhost:8080/api/job/$JOB_ID/analysis | jq
+
+# 3. Решение оператора: accept или reject с обязательным комментарием
+curl -i -X POST http://localhost:8080/api/job/$JOB_ID/analysis/decision \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"suggestionId\":\"<id предложения>\",\"decision\":\"accept\",\"comment\":\"Сверю с журналом провайдера\"}"
+```
+
+Ошибки: выполняющийся Job — 409 `job_not_completed` (агент не вызывается); невалидный ответ
+агента — 502 `invalid_agent_response`; таймаут — 504; изменение уже принятого решения — 409.
+Обычный `GET /api/job/{id}` анализ не запускает.
+
 ## Тесты
 
 Нужен .NET SDK 8. Docker и PostgreSQL для тестов не нужны: интеграционные тесты поднимают API в памяти (`WebApplicationFactory`) и накатывают настоящие миграции на SQLite в памяти, отдельную для каждого теста.
@@ -95,7 +127,7 @@ dotnet test GrafanaReports.IntegrationTests -p:CollectCoverage=true
 | Проект | Что проверяет |
 |---|---|
 | `GrafanaReports.UnitTests` | ядро: Job и переходы, Registry, Dispatcher, Tool — без БД и HTTP; плюс внешняя интеграция с Grafana (`GrafanaClientTests`): адаптер `IGrafanaClient` ходит в fake-сервис Grafana по HTTP и проверяет успешный вызов, контракт ответа (статус, `Content-Type`, структура JSON), ошибочное содержимое, таймаут попытки и общий бюджет ожидания, а также причины и лимит повторов |
-| `GrafanaReports.IntegrationTests` | API + БД: миграции на пустой базе, вход, жизненный цикл Job, идемпотентность, формат ошибок. Шаги воркера, которые ходят в Grafana, выполняются через настоящий адаптер, адрес подменён на fake-сервис |
+| `GrafanaReports.IntegrationTests` | API + БД: миграции на пустой базе, вход, жизненный цикл Job, идемпотентность, формат ошибок, сценарий «агент предлагает — оператор решает» (конкуренты, отказы mock-агента, миграция и перезапуск). Шаги воркера, которые ходят в Grafana, выполняются через настоящий адаптер, адрес подменён на fake-сервис |
 
 Внешний Grafana в тестах не нужен: `GrafanaReports.FakeGrafana` поднимает управляемый HTTP-сервер на localhost (успешный ответ, 4xx/5xx, медленный ответ, нарушение контракта) — тесты доступны из чистого клона без учётных данных поставщика. Адрес, таймауты попытки/операции и лимит повторов настраиваются в секции `Grafana` (`BaseUrl`, `RequestTimeoutSeconds`, `OperationTimeoutSeconds`, `MaxAttempts`).
 

@@ -124,6 +124,88 @@ namespace GrafanaReports.Infrastructure.Migrations
                     b.ToTable("JobExecutionHistories");
                 });
 
+            modelBuilder.Entity("GrafanaReports.Infrastructure.Data.Entities.JobSuggestionDecisionEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DecidedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("SuggestionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SuggestionId")
+                        .IsUnique();
+
+                    b.ToTable("JobSuggestionDecisions");
+                });
+
+            modelBuilder.Entity("GrafanaReports.Infrastructure.Data.Entities.JobSuggestionEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("Confidence")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedCorrelationId")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId")
+                        .IsUnique();
+
+                    b.ToTable("JobSuggestions");
+                });
+
             modelBuilder.Entity("GrafanaReports.Infrastructure.Data.Entities.UserEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -158,7 +240,7 @@ namespace GrafanaReports.Infrastructure.Migrations
                         {
                             Id = new Guid("a1b2c3d4-e5f6-7890-abcd-ef1234567890"),
                             IsActive = true,
-                            PasswordHash = "uKiwkTP7T/BYIR3QnWQO+HQUpA48aAqLf5R2M2VSwt6iotGGUMOTfmvdAUQP1+H9p8Yfr3ObCbwZ2lWn+UxbkRBG1s+5og29DDR4xaYD81C/C3yXXS2QrB1xLD2KdJlv6i7nqkYzrXUgQBwzrxM2GZbigk2dCoOPYI2sIZXLOZ4yL0MDEW6fIpVMk6donJxm9sAQKk0a3EYuzOzb/T2aUr2TQdMijLw7uSDyRee3RaHqZh7CtlK8JJBZ38AQ6xDq",
+                            PasswordHash = "VCR4wxveHNuysJB2EeVE0rLrWCW2K1+WFpfkMYfqw147GtibD1EKF4xldLG+JxFCaz9bIoXhHrra4RtmoAsJti4ILGG1yRze/ZdQL/TSLqE1er2QJEvwIU4FVUJY75qGsdBocU0px3TQh4GqNO2S+myQOgjNBbFvuvPOP164srdh4CgRwgBXRhqYrmmtyyUWBJHFjeS14+qTqtd56JpkWkWx0AIkpZEmRKFkk7NYOVBf8iSvdWzJbrRjDulk6m7V",
                             Role = "Administrator",
                             Username = "admin"
                         },
@@ -166,7 +248,7 @@ namespace GrafanaReports.Infrastructure.Migrations
                         {
                             Id = new Guid("b2c3d4e5-f6a7-8901-bcde-f12345678901"),
                             IsActive = true,
-                            PasswordHash = "qlcVlADih1BYEEGF5NNiIaKtUqnnntdbC6u/peYE/p2GMOBbNGkxTF1i5SUPWw31k8E3sqTFHaR71VYxd6G33Vby6f29jz+I9a2UtCT4RtS+5x75Ek9fcxCqliIeuNYZtATT64rZe79AFE2ghW1IAVvdzapDvD1zTJpn8BG4yQjQ5VMB8OfvhCBfW8wE0DuvHV5NS+KyVQHGFAyieK1ctxk1D3lsA4aU7NTQh9pPNUfzFBrDfnsBUHOghOqAtNVs",
+                            PasswordHash = "ZYRkzP7vO76ndMqfWzlODPvDiABnFfmt+vLCcMVskkX5MBPlGID4tbGWbZP8CA1W4Fggemp25Cyx4Auhe/PjAMt/JnL44RTBrI0kQHgjRysdaPbYcIOuFGO0mYF90osMinZjIuSGWn7Z5FuuD/qX2FdCFjUKwCYX5NrXZRTZ3Z3KeGTRlFHf20aZSp36uKTPR1fCvLHId7m9NQz5bZzFs83XVFl/CSUfyk0UphnpSJmYJ4G8/H3qk+CoIo7sOTY8",
                             Role = "Viewer",
                             Username = "viewer"
                         });

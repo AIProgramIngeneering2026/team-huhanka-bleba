@@ -24,6 +24,8 @@ public sealed class AppDbContext : DbContext
     public DbSet<UserEntity> Users { get; set; } = null!;
     public DbSet<IdempotencyKeyEntity> IdempotencyKeys { get; set; } = null!;
     public DbSet<JobExecutionHistoryEntity> JobExecutionHistories { get; set; } = null!;
+    public DbSet<JobSuggestionEntity> JobSuggestions { get; set; } = null!;
+    public DbSet<JobSuggestionDecisionEntity> JobSuggestionDecisions { get; set; } = null!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
@@ -69,6 +71,30 @@ public sealed class AppDbContext : DbContext
             entity.Property(e => e.ResultDataJson).
                 HasColumnName("ResultData");
             entity.Property(e => e.ErrorText).HasMaxLength(4096);
+        });
+
+        // Практика 8: предложения агента и решения оператора.
+        // Уникальный индекс по JobId — одно принятое системой предложение на Job
+        // (гонку двух запросов анализа закрывает ограничение БД).
+        modelBuilder.Entity<JobSuggestionEntity>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.JobId).IsUnique();
+            entity.Property(e => e.Action).HasConversion<string>().HasMaxLength(64);
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
+            entity.Property(e => e.Reason).IsRequired().HasMaxLength(2000);
+            entity.Property(e => e.EvidenceJson).IsRequired();
+            entity.Property(e => e.CreatedCorrelationId).HasMaxLength(256);
+        });
+
+        // Уникальный индекс по SuggestionId — первое решение оператора окончательно
+        // и защищает от конкурентной записи противоположного решения.
+        modelBuilder.Entity<JobSuggestionDecisionEntity>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.SuggestionId).IsUnique();
+            entity.Property(e => e.Decision).HasConversion<string>().HasMaxLength(16);
+            entity.Property(e => e.Comment).IsRequired().HasMaxLength(1000);
         });
 
         // Seed predefined users with roles

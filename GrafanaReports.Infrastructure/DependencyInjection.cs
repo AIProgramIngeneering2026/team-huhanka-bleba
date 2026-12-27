@@ -27,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<IJobRepository, JobRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
+        services.AddScoped<IJobSuggestionRepository, JobSuggestionRepository>();
 
         // Проверка БД для readiness: регистрируется здесь, но маркируется тегом "ready" —
         // её выполняет только /health/ready, liveness от БД не зависит.
