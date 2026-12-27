@@ -75,4 +75,30 @@ public static class JobEvents
             "HTTP request completed: Method={Method}, Path={Path}, StatusCode={StatusCode}, " +
             "CorrelationId={CorrelationId}",
             method, path, statusCode, correlationId);
+
+    /// <summary>Анализ завершённой Job запрошен, предложение агента сохранено (практика 8).
+    /// В журнал идут только идентификаторы; reason агента и данные Job не логируются.</summary>
+    public static void SuggestionRequested(
+        this ILogger logger, Guid jobId, Guid suggestionId, string action, string? correlationId)
+        => logger.LogInformation(
+            "Job suggestion saved: JobId={JobId}, SuggestionId={SuggestionId}, Action={Action}, " +
+            "CorrelationId={CorrelationId}",
+            jobId, suggestionId, action, correlationId);
+
+    /// <summary>Отказ анализа/решения: код ошибки и причина (без секретов и содержимого документов).</summary>
+    public static void SuggestionRejected(
+        this ILogger logger, Guid jobId, string? correlationId, string errorCode, string reason)
+        => logger.LogWarning(
+            "Job suggestion rejected: JobId={JobId}, ErrorCode={ErrorCode}, Reason={Reason}, " +
+            "CorrelationId={CorrelationId}",
+            jobId, errorCode, reason, correlationId);
+
+    /// <summary>Решение оператора по предложению записано (практика 8). Комментарий
+    /// оператора — пользовательский текст, в журнал не выводится.</summary>
+    public static void SuggestionDecisionSaved(
+        this ILogger logger, Guid jobId, Guid suggestionId, string decision, string? correlationId)
+        => logger.LogInformation(
+            "Job suggestion decision saved: JobId={JobId}, SuggestionId={SuggestionId}, Decision={Decision}, " +
+            "CorrelationId={CorrelationId}",
+            jobId, suggestionId, decision, correlationId);
 }
