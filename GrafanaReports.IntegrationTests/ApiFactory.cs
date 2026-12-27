@@ -28,8 +28,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public const string ViewerUsername = "viewer";
     public const string ViewerPassword = "Viewer@123";
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly string _connectionString;
+    private readonly SqliteConnection? _connection;
     private readonly bool _unhealthyDatabase;
+    private readonly SqliteConnection? _externalConnection;
 
     /// <summary>
     /// Fake Grafana HTTP API: адрес зависимости IGrafanaClient подменяется на него,
@@ -45,7 +47,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
     public ApiFactory()
     {
-        // Соединение держим открытым всё время жизни фабрики: база SQLite в памяти живёт, пока открыто соединение.
+        // Именованная база в памяти с общим кэшем: каждый контекст открывает собственное
+        // соединение (настоящая конкурентность запросов), а данные живут, пока открыт якорный
+        // connection этой фабрики. Так конкурентные сценарии (два оператора, два запроса анализа)
+        // выполняются по-настоящему, а не последовательно на одном соединении.
+        _connectionString = $"Data Source=GrafanaReports-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+        _connection = new SqliteConnection(_connectionString);
         _connection.Open();
     }
 
@@ -59,6 +66,18 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         _unhealthyDatabase = unhealthyDatabase;
         if (!unhealthyDatabase)
             _connection.Open();
+    }
+
+    /// <summary>
+    /// Фабрика поверх уже открытого соединения (внешней БД). Используется для сценария
+    /// «перезапуск приложения»: вторая фабрика на том же соединении видит те же данные,
+    /// что и первая (практика 8.4).
+    /// </summary>
+    public ApiFactory(SqliteConnection connection)
+    {
+        _externalConnection = connection;
+        if (_externalConnection.State != System.Data.ConnectionState.Open)
+            _externalConnection.Open();
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -77,11 +96,17 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
                 services.AddDbContext<AppDbContext>(options => options.UseNpgsql(
                     "Host=127.0.0.1;Port=1;Database=unavailable;Username=test;Password=test;Timeout=2"));
             }
+            else if (_externalConnection is not null)
+            {
+                // Сценарий «перезапуск приложения»: та же база, открытая снаружи.
+                services.RemoveAll<DbContextOptions<AppDbContext>>();
+                services.AddDbContext<AppDbContext>(options => options.UseSqlite(_externalConnection));
+            }
             else
             {
                 // Заменяем PostgreSQL на тестовую SQLite, остальная регистрация — как в проде.
                 services.RemoveAll<DbContextOptions<AppDbContext>>();
-                services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
+                services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connectionString));
             }
 
             // Внешняя интеграция: настоящий адаптер GrafanaClient, но адрес — fake-сервис на localhost.
@@ -127,8 +152,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing)
-            _connection.Dispose();
+        if (disposing && _externalConnection is null)
+            _connection?.Dispose();
     }
 }
 

@@ -51,8 +51,9 @@ public class JobSuggestionRepository : IJobSuggestionRepository
     public async Task<JobSuggestionDecision> AddDecisionAsync(
         JobSuggestionDecision decision, CancellationToken cancellationToken = default)
     {
-        // Решение и статус предложения меняются вместе: в одной транзакции.
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        // Решение и статус предложения меняются одним SaveChangesAsync —
+        // EF атомарно оборачивает его в транзакцию; конкурентная запись
+        // нарушает уникальный индекс и превращается в DuplicateRecordException.
         try
         {
             _context.JobSuggestionDecisions.Add(JobSuggestionDecisionEntity.FromDomain(decision));
@@ -67,12 +68,10 @@ public class JobSuggestionRepository : IJobSuggestionRepository
             }
 
             await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
             return decision;
         }
         catch (DbUpdateException)
         {
-            await transaction.RollbackAsync(cancellationToken);
             throw new DuplicateRecordException("decision",
                 $"Решение по предложению '{decision.SuggestionId}' уже записано.");
         }

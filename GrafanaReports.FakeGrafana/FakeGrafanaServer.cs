@@ -66,6 +66,12 @@ public sealed class FakeGrafanaServer : IAsyncDisposable
         }
     }
 
+    /// <summary>Очищает очередь ответов: тесту нужны только его сценарии, без предзаливки.</summary>
+    public void ClearScript()
+    {
+        lock (_sync) _script.Clear();
+    }
+
     private async Task AcceptLoopAsync()
     {
         while (!_cts.IsCancellationRequested)
